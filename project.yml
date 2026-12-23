@@ -10,6 +10,8 @@ settings:
     SWIFT_OBJC_BRIDGING_HEADER: App/Bridge.h
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 targets:
   LiveMemoji:
     type: application
@@ -18,7 +20,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: ميموجي
+        CFBundleDisplayName: Alike
         CFBundleDevelopmentRegion: ar
         CFBundleLocalizations: [ar]
         CFBundleShortVersionString: "0.1"

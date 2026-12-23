@@ -21,7 +21,7 @@ struct HomeView: View {
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { backdrop }
-            .navigationTitle("ميموجي")
+            .navigationTitle("Alike")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
