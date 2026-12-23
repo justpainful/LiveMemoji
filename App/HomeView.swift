@@ -27,6 +27,7 @@ struct HomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("المزيد", systemImage: "ellipsis") {
                         Button("جرب من بطاقتي", systemImage: "person.crop.circle") { model.fromCard() }
+                        if model.source == .stopped { Button("جرب مرة ثانية", systemImage: "arrow.clockwise") { model.retry() } }
                         Button("تقرير التجربة", systemImage: "doc.text") { showReport = true }
                     }
                 }
@@ -46,7 +47,7 @@ struct HomeView: View {
 
     private var stage: some View {
         Group {
-            if model.source == .broken {
+            if model.source == .broken || model.source == .stopped {
                 Image(systemName: "face.dashed").font(.system(size: 120, weight: .thin)).foregroundStyle(.secondary)
             } else if !model.reactions.isEmpty || Engine.shared.ready {
                 MemojiStage()
@@ -102,7 +103,7 @@ struct HomeView: View {
             .controlSize(.extraLarge)
         }
         .padding(.horizontal, 20)
-        .disabled(model.source == .broken)
+        .disabled(model.source == .broken || model.source == .stopped)
     }
 
     private var backdrop: some View {

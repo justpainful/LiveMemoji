@@ -49,6 +49,7 @@
 
 @implementation Engine {
   NSMutableString *_log;
+  NSString *_before;
   UIView *_view;
   id _avatar;
   NSMutableDictionary<NSString *, id> *_configs;
@@ -73,6 +74,8 @@
   _log = [NSMutableString string];
   _names = [NSMutableArray array];
   _configs = [NSMutableDictionary dictionary];
+  NSURL *docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+  _before = [NSString stringWithContentsOfURL:[docs URLByAppendingPathComponent:@"report.txt"] encoding:NSUTF8StringEncoding error:nil];
   UIDevice *d = UIDevice.currentDevice;
   [self note:[NSString stringWithFormat:@"%@ %@", d.systemName, d.systemVersion]];
   return self;
@@ -87,7 +90,7 @@
   }
 }
 
-- (NSString *)report { @synchronized(_log) { return [_log copy]; } }
+- (NSString *)report { @synchronized(_log) { return _before ? [NSString stringWithFormat:@"%@\n--- the time before\n%@", _log, _before] : [_log copy]; } }
 - (UIView *)view { return _view; }
 - (NSArray<NSString *> *)reactions { return _names; }
 - (NSString *)titleForReaction:(NSString *)name {
@@ -212,6 +215,13 @@
       if (c) avatar = SEND(id)((id)c, NSSelectorFromString(@"neutralMemoji"));
     }
     if (!avatar || ![self can:_view do:@"setAvatar:"]) return NO;
+    // remembered until the face has been on screen for a while: if drawing stops the app, the next start does not try again by itself
+    NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
+    [kept setBool:YES forKey:@"drawing"]; [kept synchronize];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      if ([kept boolForKey:@"drawing"]) [self note:@"drawn for 6 s"];
+      [kept setBool:NO forKey:@"drawing"];
+    });
     _avatar = avatar;
     SEND(void, id)(_view, NSSelectorFromString(@"setAvatar:"), avatar);
     [self note:[NSString stringWithFormat:@"showing %@ (%@)", NSStringFromClass([avatar class]), memoji ? @"own" : @"neutral"]];

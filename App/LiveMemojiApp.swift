@@ -16,7 +16,7 @@ struct LiveMemojiApp: App {
 /// What the app knows about the Memoji on screen.
 @MainActor @Observable
 final class Model {
-    enum Source { case looking, own, made, sample, broken }
+    enum Source { case looking, own, made, sample, broken, stopped }
 
     var source: Source = .looking
     var mine: [Data] = []
@@ -33,11 +33,16 @@ final class Model {
         case .own: "هذا ميموجيك من جوالك"
         case .made: "ميموجيك"
         case .sample: "هذا وجه تجربة، سو وجهك من الزر تحت"
+        case .stopped: "وقف التطبيق وهو يرسم المرة اللي راحت. افتح التقرير من المزيد وأرسله"
         case .broken: "المحرك ما اشتغل على هذا النظام"
         }
     }
 
+    /// Draws again after a stop, when asked to.
+    func retry() { UserDefaults.standard.set(false, forKey: "drawing"); start() }
+
     func start() {
+        if UserDefaults.standard.bool(forKey: "drawing") { source = .stopped; return }
         guard engine.load() else { source = .broken; return }
         reactions = engine.reactions
         if let saved = try? Data(contentsOf: file), engine.show(saved) {

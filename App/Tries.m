@@ -1,8 +1,10 @@
 #import "Tries.h"
 #import "Engine.h"
+#import <Metal/Metal.h>
 #import <dlfcn.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <TargetConditionals.h>
 
 #define SEND(ret, ...) ((ret (*)(id, SEL, ##__VA_ARGS__))objc_msgSend)
 #define S(x) NSSelectorFromString(@x)
@@ -35,7 +37,37 @@ static void crashed(NSException *e) {
   note(@"CRASH %@: %@", e.name, e.reason);
   for (NSNumber *a in e.callStackReturnAddresses) { NSString *n = nameOf((void *)a.unsignedLongValue); note(@"  %@", n); if ([n containsString:@"dispatch"]) break; }
 }
-void logCrashes(void) { NSSetUncaughtExceptionHandler(crashed); }
+
+#if TARGET_OS_SIMULATOR
+/// The simulator's Metal stops the app when it meets a pixel format only real iPhones have. Name each format once,
+/// and put an ordinary one in place of those Apple does not publish, so the face can be seen here too.
+static void (*setFormat)(id, SEL, NSUInteger);
+static void setFormatHere(id self, SEL sel, NSUInteger f) {
+  static NSMutableIndexSet *seen, *known; static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    seen = [NSMutableIndexSet new]; known = [NSMutableIndexSet new];
+    int r[][2] = {{0,1},{10,14},{20,20},{22,25},{30,34},{40,43},{50,55},{60,65},{70,74},{80,81},{90,94},{103,105},{110,115},{123,125},
+                  {130,135},{140,143},{150,153},{160,167},{170,183},{186,200},{204,218},{222,236},{240,241},{250,250},{252,253},{255,255},{260,263},{552,555}};
+    for (size_t i = 0; i < sizeof r / sizeof *r; i++) [known addIndexesInRange:NSMakeRange(r[i][0], r[i][1] - r[i][0] + 1)];
+  });
+  BOOL ok = [known containsIndex:f], fresh = NO;
+  @synchronized(seen) { if (![seen containsIndex:f]) { [seen addIndex:f]; fresh = YES; } }
+  if (fresh) note(@"texture format %lu%@", (unsigned long)f, ok ? @"" : @" is not public, using RGBA16Float");
+  setFormat(self, sel, ok ? f : MTLPixelFormatRGBA16Float);
+}
+static void allowFormats(void) {
+  Class c = object_getClass([MTLTextureDescriptor new]);
+  Method m = class_getInstanceMethod(c, @selector(setPixelFormat:));
+  setFormat = (void *)method_setImplementation(m, (IMP)setFormatHere);
+}
+#endif
+
+void logCrashes(void) {
+  NSSetUncaughtExceptionHandler(crashed);
+#if TARGET_OS_SIMULATOR
+  allowFormats();
+#endif
+}
 
 @implementation TryController
 - (void)viewDidAppear:(BOOL)animated {
