@@ -136,8 +136,11 @@ struct Intro: ViewModifier {
     @State private var away = false
 
     func body(content: Content) -> some View {
-        content
-            .overlay { if shown { cover } }
+        ZStack {                                  // beside the page, not on it, so it always fills the screen
+            content
+            if shown { cover.zIndex(1) }
+        }
+            .statusBarHidden(shown)
             .onChange(of: phase, initial: true) { _, now in
                 if now == .background {            // the still mark is what the app switcher shows
                     away = true; returning = true; began = nil; shown = true
@@ -175,6 +178,7 @@ struct Intro: ViewModifier {
             }
             .frame(width: 300, height: 300)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .contentShape(.rect)
         .onTapGesture { leave() }

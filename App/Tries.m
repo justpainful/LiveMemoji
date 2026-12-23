@@ -63,6 +63,12 @@ static void allowFormats(void) {
   Class c = object_getClass([MTLTextureDescriptor new]);
   Method m = class_getInstanceMethod(c, @selector(setPixelFormat:));
   setFormat = (void *)method_setImplementation(m, (IMP)setFormatHere);
+  // iOS 26 in the simulator: the engine asks an empty list for its first item while drawing. Answer nothing, and say so.
+  Method first = class_getInstanceMethod(object_getClass(@[]), @selector(objectAtIndex:));
+  method_setImplementation(first, imp_implementationWithBlock(^id(id self, NSUInteger i) {
+    static int times; if (times++ < 3) note(@"empty list asked for item %lu by %@", (unsigned long)i, NSThread.callStackSymbols.count > 1 ? NSThread.callStackSymbols[1] : @"?");
+    return nil;
+  }));
 }
 #endif
 
