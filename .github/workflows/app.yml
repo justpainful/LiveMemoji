@@ -10,14 +10,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  app:
-    runs-on: xcode-27
-    timeout-minutes: 30
+  phone:
+    name: App file for the phone
+    runs-on: macos-26
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | sort -V | tail -1)" && xcodebuild -version
       - run: brew install xcodegen && xcodegen generate && mkdir -p out
-
-      - name: Build for the phone (unsigned)
+      - name: Build (unsigned)
         run: |
           set -o pipefail
           xcodebuild build -project LiveMemoji.xcodeproj -scheme LiveMemoji -configuration Release \
@@ -27,29 +28,45 @@ jobs:
           cp -R build/phone/Build/Products/Release-iphoneos/LiveMemoji.app build/ipa/Payload/
           (cd build/ipa && zip -qry ../../out/LiveMemoji-unsigned.ipa Payload)
           ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone
+          path: out/
 
-      - name: Try it on the simulator
+  simulator:
+    name: Try it on ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-26, xcode-27]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | grep -v Candidate | sort -V | tail -1)" && xcodebuild -version
+      - run: brew install xcodegen && xcodegen generate && mkdir -p out build
+      - name: Run it and take pictures
         run: |
           set -o pipefail
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d) if 'iOS-27' in k for x in d[k] if x['name'].startswith('iPhone 1')))")
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; r=sorted((k for k in d if 'iOS' in k), key=lambda k:[int(x) for x in k.split('iOS-')[1].split('-')]); print(next(x['udid'] for k in reversed(r) for x in d[k] if x['name'].startswith('iPhone 1')))")
           xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
           xcrun --sdk iphonesimulator clang -arch arm64 -mios-simulator-version-min=26.0 -fobjc-arc -framework Foundation probe/dump.m -o build/dump
           codesign -s - build/dump
           xcrun simctl spawn "$UDID" "$PWD/build/dump" > out/classes.txt 2> out/dump-err.txt || true
           xcodebuild build -project LiveMemoji.xcodeproj -scheme LiveMemoji -configuration Debug \
-            -destination "id=$UDID" -derivedDataPath build/sim > out/sim.log 2>&1 || { grep "error:" out/sim.log | head; exit 1; }
+            -destination "id=$UDID" -derivedDataPath build/sim > out/sim.log 2>&1 || { grep "error:" out/sim.log | sort -u | head -40; exit 1; }
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/LiveMemoji.app
           APP=com.justpainful.LiveMemoji
-          shot() { xcrun simctl io "$UDID" screenshot "out/$1.png"; }
+          shot() { xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
           report() { cat "$(xcrun simctl get_app_container "$UDID" $APP data)/Documents/report.txt" > "out/$1.txt" || true; }
-          xcrun simctl launch "$UDID" $APP -react; sleep 11; shot home; sleep 3; shot react; sleep 5; shot rest; report home
+          xcrun simctl launch "$UDID" $APP -react || true; sleep 11; shot home; sleep 3; shot react; sleep 5; shot rest; report home
           xcrun simctl terminate "$UDID" $APP || true
-          xcrun simctl launch "$UDID" $APP -editor; sleep 14; shot editor; report editor
+          xcrun simctl launch "$UDID" $APP -editor || true; sleep 14; shot editor; report editor
           cp ~/Library/Logs/DiagnosticReports/LiveMemoji* out/ 2>/dev/null || true
           cat out/home.txt out/editor.txt
-
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: LiveMemoji
+          name: simulator-${{ matrix.image }}
           path: out/
