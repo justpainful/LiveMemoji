@@ -1,0 +1,351 @@
+#import "Engine.h"
+#import <Contacts/Contacts.h>
+#import <QuartzCore/QuartzCore.h>
+#import <dlfcn.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#import <simd/simd.h>
+
+#define SEND(ret, ...) ((ret (*)(id, SEL, ##__VA_ARGS__))objc_msgSend)
+
+#pragma mark - Store the editor saves into
+
+/// Stands in for the system's Memoji library, so Apple's editor saves into this app.
+@interface OwnStore : NSObject
+@property (copy) void (^note)(NSString *);
+@property (copy, nullable) void (^saved)(NSData *);
+@end
+
+@implementation OwnStore
+- (NSArray *)avatarsForFetchRequest:(id)request error:(NSError **)error { return @[]; }
+- (void)fetchAvatarsForFetchRequest:(id)request completionHandler:(void (^)(NSArray *, NSError *))done { if (done) done(@[], nil); }
+- (BOOL)canCreateAvatar { return YES; }
+- (BOOL)canCreateAvatarWithError:(NSError **)error { return YES; }
+- (void)saveAvatarRecord:(id)record thumbnailAvatar:(id)avatar completionBlock:(void (^)(BOOL, NSError *))done
+    thumbnailGenerationCompletionBlock:(void (^)(BOOL, NSError *))drawn {
+  NSData *data = [record respondsToSelector:NSSelectorFromString(@"avatarData")] ? [record valueForKey:@"avatarData"] : nil;
+  self.note([NSString stringWithFormat:@"editor saved %lu bytes", (unsigned long)data.length]);
+  if (data && self.saved) self.saved(data);
+  if (done) done(YES, nil);
+  if (drawn) drawn(YES, nil);
+}
+- (void)deleteAvatar:(id)a completionHandler:(void (^)(BOOL, NSError *))done { if (done) done(YES, nil); }
+- (void)deleteAvatarWithIdentifier:(id)a completionBlock:(void (^)(BOOL, NSError *))done { if (done) done(YES, nil); }
+- (id)recentStickersForFetchRequest:(id)request error:(NSError **)error { return @[]; }
+- (void)setImageHandlingDelegate:(id)d {}
+- (void)setStickerBackendDelegate:(id)d {}
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)sel {
+  NSMethodSignature *known = [super methodSignatureForSelector:sel];
+  if (known) return known;
+  self.note([NSString stringWithFormat:@"store was asked for %@", NSStringFromSelector(sel)]);
+  NSMutableString *types = [NSMutableString stringWithString:@"@@:"];
+  for (NSUInteger i = 0; i < [NSStringFromSelector(sel) componentsSeparatedByString:@":"].count - 1; i++) [types appendString:@"@"];
+  return [NSMethodSignature signatureWithObjCTypes:types.UTF8String];
+}
+- (void)forwardInvocation:(NSInvocation *)call { id none = nil; [call setReturnValue:&none]; }
+@end
+
+#pragma mark - Engine
+
+@implementation Engine {
+  NSMutableString *_log;
+  UIView *_view;
+  id _avatar;
+  NSMutableDictionary<NSString *, id> *_configs;
+  NSMutableArray<NSString *> *_names;
+  CADisplayLink *_link;
+  BOOL _busy, _following;
+  NSUInteger _turn;
+  double _start, _nextBlink;
+  OwnStore *_store;
+  void (^_editorDone)(NSData *);
+}
+
++ (Engine *)shared {
+  static Engine *one;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ one = [Engine new]; });
+  return one;
+}
+
+- (instancetype)init {
+  self = [super init];
+  _log = [NSMutableString string];
+  _names = [NSMutableArray array];
+  _configs = [NSMutableDictionary dictionary];
+  UIDevice *d = UIDevice.currentDevice;
+  [self note:[NSString stringWithFormat:@"%@ %@", d.systemName, d.systemVersion]];
+  return self;
+}
+
+- (void)note:(NSString *)line {
+  NSLog(@"[engine] %@", line);
+  @synchronized(_log) {
+    [_log appendFormat:@"%@\n", line];
+    NSURL *docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    [_log writeToURL:[docs URLByAppendingPathComponent:@"report.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  }
+}
+
+- (NSString *)report { @synchronized(_log) { return [_log copy]; } }
+- (UIView *)view { return _view; }
+- (NSArray<NSString *> *)reactions { return _names; }
+- (NSString *)titleForReaction:(NSString *)name {
+  id title = nil;
+  @try { title = [_configs[name] valueForKey:@"localizedName"]; } @catch (NSException *e) {}
+  return [title isKindOfClass:NSString.class] && [title length] ? title : [name stringByReplacingOccurrencesOfString:@"_" withString:@" "];
+}
+
+/// A class that also answers to a selector, or nil with a line in the report.
+- (Class)class:(NSString *)name plus:(NSString *)sel {
+  Class c = NSClassFromString(name);
+  if (!c) { [self note:[name stringByAppendingString:@" missing"]]; return nil; }
+  if (sel && ![c respondsToSelector:NSSelectorFromString(sel)]) { [self note:[NSString stringWithFormat:@"+[%@ %@] missing", name, sel]]; return nil; }
+  return c;
+}
+- (BOOL)can:(id)target do:(NSString *)sel {
+  if (!target) return NO;
+  if ([target respondsToSelector:NSSelectorFromString(sel)]) return YES;
+  [self note:[NSString stringWithFormat:@"-[%@ %@] missing", NSStringFromClass([target class]), sel]];
+  return NO;
+}
+
+- (BOOL)load {
+  if (_ready) return YES;
+  for (NSString *f in @[ @"AvatarKit", @"AvatarPersistence", @"AvatarUI" ]) {
+    NSString *path = [NSString stringWithFormat:@"/System/Library/PrivateFrameworks/%@.framework/%@", f, f];
+    BOOL ok = dlopen(path.UTF8String, RTLD_NOW) != NULL;
+    [self note:[NSString stringWithFormat:@"%@ %@", f, ok ? @"loaded" : @(dlerror() ?: "not loaded")]];
+  }
+  @try {
+    Class view = [self class:@"AVTView" plus:nil];
+    if (!view) return NO;
+    _view = [[view alloc] initWithFrame:CGRectMake(0, 0, 360, 360)];
+    _view.backgroundColor = UIColor.clearColor;
+    _view.opaque = NO;
+    if ([_view respondsToSelector:@selector(setRendersContinuously:)]) SEND(void, BOOL)(_view, @selector(setRendersContinuously:), YES);
+
+    Class sticker = [self class:@"AVTStickerConfiguration" plus:@"availableStickerNamesForMemojiInStickerPack:"];
+    for (NSString *pack in @[ @"stickers", @"posesPack" ]) {
+      NSArray *names = sticker ? SEND(id, id)((id)sticker, NSSelectorFromString(@"availableStickerNamesForMemojiInStickerPack:"), pack) : nil;
+      for (NSString *n in names) {
+        if (_configs[n]) continue;
+        id c = SEND(id, id, id)((id)sticker, NSSelectorFromString(@"stickerConfigurationForMemojiInStickerPack:stickerName:"), pack, n);
+        if (c) { _configs[n] = c; [_names addObject:n]; }
+      }
+    }
+    [self note:[NSString stringWithFormat:@"%lu reactions", (unsigned long)_names.count]];
+    _ready = YES;
+  } @catch (NSException *e) { [self note:[@"load: " stringByAppendingString:e.description]]; }
+  return _ready;
+}
+
+#pragma mark Reading
+
+- (void)readOwn:(void (^)(NSArray<NSData *> *))done {
+  __block BOOL answered = NO;
+  void (^answer)(NSArray *) = ^(NSArray *a) {
+    dispatch_async(dispatch_get_main_queue(), ^{ if (answered) return; answered = YES; done(a); });
+  };
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (!answered) { [self note:@"library: no answer in 8 s"]; answer(@[]); }
+  });
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    NSMutableArray *found = [NSMutableArray array];
+    @try {
+      Class request = [self class:@"AVTAvatarFetchRequest" plus:@"requestForCustomAvatars"];
+      id store = nil;
+      Class persistent = NSClassFromString(@"AVTPAvatarStore");
+      if ([persistent instancesRespondToSelector:NSSelectorFromString(@"initWithDomainIdentifier:")])
+        store = SEND(id, id)([persistent alloc], NSSelectorFromString(@"initWithDomainIdentifier:"), NSBundle.mainBundle.bundleIdentifier);
+      if (!store) store = [[self class:@"AVTAvatarStore" plus:nil] new];
+      [self note:[NSString stringWithFormat:@"library store: %@", store ? NSStringFromClass([store class]) : @"none"]];
+      if (request && [self can:store do:@"avatarsForFetchRequest:error:"]) {
+        NSError *err = nil;
+        id query = SEND(id)((id)request, NSSelectorFromString(@"requestForCustomAvatars"));
+        NSArray *records = SEND(id, id, NSError **)(store, NSSelectorFromString(@"avatarsForFetchRequest:error:"), query, &err);
+        [self note:[NSString stringWithFormat:@"library: %@ found, error: %@", records ? @(records.count) : @"nothing",
+                    err ? [NSString stringWithFormat:@"%@ %ld", err.domain, (long)err.code] : @"none"]];
+        for (id r in records) {
+          NSData *d = [r respondsToSelector:NSSelectorFromString(@"avatarData")] ? [r valueForKey:@"avatarData"] : nil;
+          if (d) [found addObject:d];
+        }
+      }
+    } @catch (NSException *e) { [self note:[@"library: " stringByAppendingString:e.description]]; }
+    answer(found);
+  });
+}
+
+- (void)readFromMyCard:(void (^)(NSData *))done {
+  CNContactStore *contacts = [CNContactStore new];
+  [contacts requestAccessForEntityType:CNEntityTypeContacts completionHandler:^(BOOL ok, NSError *error) {
+    NSData *data = nil;
+    @try {
+      SEL me = NSSelectorFromString(@"_crossPlatformUnifiedMeContactWithKeysToFetch:error:");
+      if (![contacts respondsToSelector:me]) me = NSSelectorFromString(@"unifiedMeContactWithKeysToFetch:error:");
+      if (!ok) [self note:@"card: contacts not allowed"];
+      else if ([self can:contacts do:NSStringFromSelector(me)]) {
+        NSError *err = nil;
+        id card = SEND(id, id, NSError **)(contacts, me, @[ @"memojiMetadata" ], &err);
+        if (card) data = [card valueForKey:@"memojiMetadata"];
+        [self note:[NSString stringWithFormat:@"card: %@, %lu bytes, error: %@", card ? @"found" : @"none", (unsigned long)data.length,
+                    err ? [NSString stringWithFormat:@"%@ %ld", err.domain, (long)err.code] : @"none"]];
+      }
+    } @catch (NSException *e) { [self note:[@"card: " stringByAppendingString:e.name]]; }
+    dispatch_async(dispatch_get_main_queue(), ^{ done(data); });
+  }];
+}
+
+#pragma mark Showing
+
+- (BOOL)show:(NSData *)memoji {
+  if (![self load]) return NO;
+  @try {
+    id avatar = nil;
+    if (memoji) {
+      Class c = [self class:@"AVTAvatar" plus:@"avatarWithDataRepresentation:error:"];
+      NSError *err = nil;
+      if (c) avatar = SEND(id, id, NSError **)((id)c, NSSelectorFromString(@"avatarWithDataRepresentation:error:"), memoji, &err);
+      if (!avatar) { [self note:[NSString stringWithFormat:@"could not open this Memoji: %@ %ld", err.domain, (long)err.code]]; return NO; }
+    } else {
+      Class c = [self class:@"AVTMemoji" plus:@"neutralMemoji"];
+      if (c) avatar = SEND(id)((id)c, NSSelectorFromString(@"neutralMemoji"));
+    }
+    if (!avatar || ![self can:_view do:@"setAvatar:"]) return NO;
+    _avatar = avatar;
+    SEND(void, id)(_view, NSSelectorFromString(@"setAvatar:"), avatar);
+    [self note:[NSString stringWithFormat:@"showing %@ (%@)", NSStringFromClass([avatar class]), memoji ? @"own" : @"neutral"]];
+    [self startIdle];
+    return YES;
+  } @catch (NSException *e) { [self note:[@"show: " stringByAppendingString:e.description]]; return NO; }
+}
+
+- (void)startIdle {
+  _busy = NO;
+  if (_link) return;
+  _start = CACurrentMediaTime();
+  _nextBlink = _start + 2;
+  _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(idle:)];
+  [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
+/// Breathing, glancing around and blinking while nothing else is going on.
+- (void)idle:(CADisplayLink *)link {
+  if (_busy || _following || !_avatar) return;
+  @try {
+    double now = link.timestamp, t = now - _start;
+    double b = (now - _nextBlink) / 0.18, blink = b < 0 ? 0 : b < 1 ? sin(b * M_PI) : 0;
+    if (b >= 1) _nextBlink = now + 2.2 + arc4random_uniform(300) / 100.0;
+    double look = sin(t * 0.45) * sin(t * 0.17), smile = 0.35 + 0.2 * sin(t * 0.3);
+    Class poseClass = NSClassFromString(@"AVTAvatarPose");
+    id pose = [SEND(id)((id)poseClass, NSSelectorFromString(@"neutralPose")) copy];
+    SEL set = NSSelectorFromString(@"setWeight:forBlendShapeNamed:"), turn = NSSelectorFromString(@"setNeckOrientation:");
+    if (![pose respondsToSelector:set] || ![_avatar respondsToSelector:NSSelectorFromString(@"setPose:")]) {
+      [self note:@"idle: pose calls missing"];
+      [_link invalidate]; _link = nil;
+      return;
+    }
+    NSDictionary *w = @{ @"eyeBlink_L" : @(blink), @"eyeBlink_R" : @(blink), @"mouthSmile_L" : @(smile), @"mouthSmile_R" : @(smile),
+                         @"browInnerUp" : @(0.15 + 0.15 * sin(t * 0.5)),
+                         @"eyeLookOut_L" : @(MAX(0, look) * 0.6), @"eyeLookIn_R" : @(MAX(0, look) * 0.6),
+                         @"eyeLookIn_L" : @(MAX(0, -look) * 0.6), @"eyeLookOut_R" : @(MAX(0, -look) * 0.6) };
+    [w enumerateKeysAndObjectsUsingBlock:^(NSString *k, NSNumber *v, BOOL *stop) { SEND(void, double, id)(pose, set, v.doubleValue, k); }];
+    if ([pose respondsToSelector:turn]) {
+      simd_quatf q = simd_mul(simd_quaternion((float)(look * 0.22), simd_make_float3(0, 1, 0)),
+                              simd_mul(simd_quaternion((float)(sin(t * 0.9) * 0.03), simd_make_float3(1, 0, 0)),
+                                       simd_quaternion((float)(sin(t * 0.6) * 0.04), simd_make_float3(0, 0, 1))));
+      SEND(void, simd_quatf)(pose, turn, q);
+    }
+    SEND(void, id)(_avatar, NSSelectorFromString(@"setPose:"), pose);
+  } @catch (NSException *e) {
+    [self note:[@"idle: " stringByAppendingString:e.description]];
+    [_link invalidate]; _link = nil;
+  }
+}
+
+- (void)react:(NSString *)name {
+  id config = _configs[name];
+  SEL go = NSSelectorFromString(@"transitionToStickerConfiguration:duration:completionHandler:");
+  if (!config || _following || ![self can:_view do:NSStringFromSelector(go)]) return;
+  NSUInteger turn = ++_turn;
+  _busy = YES;
+  @try {
+    SEND(void, id, double, id)(_view, go, config, 0.35, ^{});
+    [self note:[@"reaction " stringByAppendingString:name]];
+  } @catch (NSException *e) { [self note:[@"reaction: " stringByAppendingString:e.description]]; }
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (turn == self->_turn) [self rest:turn];
+  });
+}
+
+- (void)rest:(NSUInteger)turn {
+  @try {
+    id neutral = SEND(id)((id)NSClassFromString(@"AVTAvatarPose"), NSSelectorFromString(@"neutralPose"));
+    SEL go = NSSelectorFromString(@"transitionToPose:duration:completionHandler:");
+    if (neutral && [self can:_view do:NSStringFromSelector(go)]) SEND(void, id, double, id)(_view, go, neutral, 0.35, ^{});
+  } @catch (NSException *e) { [self note:[@"rest: " stringByAppendingString:e.description]]; }
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+    if (turn == self->_turn && !self->_following) [self startIdle];
+  });
+}
+
+- (void)followFace:(BOOL)on {
+  if (![self can:_view do:@"setEnableFaceTracking:"]) return;
+  _following = on;
+  @try {
+    SEND(void, BOOL)(_view, NSSelectorFromString(@"setEnableFaceTracking:"), on);
+    [self note:on ? @"following the face" : @"stopped following"];
+  } @catch (NSException *e) { _following = NO; [self note:[@"face: " stringByAppendingString:e.description]]; }
+  if (!on) [self rest:++_turn];
+}
+
+#pragma mark Editor
+
+- (UIViewController *)editorFor:(NSData *)memoji done:(void (^)(NSData *))done {
+  if (![self load]) return nil;
+  @try {
+    Class editor = [self class:@"AVTAvatarEditorViewController" plus:@"viewControllerForCreatingAvatarInStore:"];
+    if (!editor) return nil;
+    _store = [OwnStore new];
+    __weak Engine *weak = self;
+    _store.note = ^(NSString *s) { [weak note:s]; };
+    Protocol *p = objc_getProtocol("AVTAvatarStore");
+    if (p) class_addProtocol(OwnStore.class, p);
+    id store = _store;
+    Class wrapper = NSClassFromString(@"AVTAvatarStore");
+    if ([wrapper instancesRespondToSelector:NSSelectorFromString(@"initWithPersistenceAvatarStore:")])
+      store = SEND(id, id)([wrapper alloc], NSSelectorFromString(@"initWithPersistenceAvatarStore:"), _store) ?: _store;
+
+    UIViewController *vc = nil;
+    Class record = NSClassFromString(@"AVTAvatarRecord");
+    if (memoji && [record instancesRespondToSelector:NSSelectorFromString(@"initWithAvatarData:")]
+        && [editor respondsToSelector:NSSelectorFromString(@"viewControllerForEditingAvatar:store:")]) {
+      id r = SEND(id, id)([record alloc], NSSelectorFromString(@"initWithAvatarData:"), memoji);
+      vc = SEND(id, id, id)((id)editor, NSSelectorFromString(@"viewControllerForEditingAvatar:store:"), r, store);
+    } else {
+      vc = SEND(id, id)((id)editor, NSSelectorFromString(@"viewControllerForCreatingAvatarInStore:"), store);
+    }
+    if (!vc) { [self note:@"editor: none made"]; return nil; }
+    __block NSData *made = nil;
+    _store.saved = ^(NSData *d) { made = d; };
+    _editorDone = ^(NSData *d) { done(d ?: made); };
+    if ([self can:vc do:@"setDelegate:"]) SEND(void, id)(vc, NSSelectorFromString(@"setDelegate:"), self);
+    [self note:@"editor opened"];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalInPresentation = YES;
+    return nav;
+  } @catch (NSException *e) { [self note:[@"editor: " stringByAppendingString:e.description]]; return nil; }
+}
+
+- (void)avatarEditorViewController:(UIViewController *)vc didFinishWithAvatarRecord:(id)record {
+  NSData *d = [record respondsToSelector:NSSelectorFromString(@"avatarData")] ? [record valueForKey:@"avatarData"] : nil;
+  [self note:[NSString stringWithFormat:@"editor finished, %lu bytes", (unsigned long)d.length]];
+  [self closeEditor:vc with:d];
+}
+- (void)avatarEditorViewControllerDidCancel:(UIViewController *)vc { [self note:@"editor cancelled"]; [self closeEditor:vc with:nil]; }
+- (void)closeEditor:(UIViewController *)vc with:(NSData *)d {
+  void (^done)(NSData *) = _editorDone;
+  _editorDone = nil;
+  [vc.navigationController ?: vc dismissViewControllerAnimated:YES completion:^{ if (done) done(d); }];
+}
+@end

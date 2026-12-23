@@ -1,0 +1,29 @@
+name: LiveMemoji
+options:
+  bundleIdPrefix: com.justpainful
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CLANG_ENABLE_OBJC_ARC: YES
+    SWIFT_OBJC_BRIDGING_HEADER: App/Bridge.h
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  LiveMemoji:
+    type: application
+    platform: iOS
+    sources: [App]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: ميموجي
+        CFBundleDevelopmentRegion: ar
+        CFBundleLocalizations: [ar]
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: عشان ميموجيك يقلد حركة وجهك. ما نصور ولا نحفظ شي.
+        NSContactsUsageDescription: عشان نقرا ميموجيك من بطاقتك أنت. ما نرسل شي برا الجوال.

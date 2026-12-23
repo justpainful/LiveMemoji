@@ -1,0 +1,5 @@
+out/
+build/
+*.xcodeproj/
+.DS_Store
+desktop.ini
