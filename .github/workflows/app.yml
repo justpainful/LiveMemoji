@@ -49,7 +49,7 @@ jobs:
       - name: Run it and take pictures
         run: |
           set -o pipefail
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; r=sorted((k for k in d if 'iOS' in k), key=lambda k:[int(x) for x in k.split('iOS-')[1].split('-')]); print(next(x['udid'] for k in reversed(r) for x in d[k] if x['name'].startswith('iPhone 1')))")
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; r=sorted((k for k in d if 'iOS' in k), key=lambda k:[int(x) for x in re.findall('[0-9]+',k.split('iOS-')[1])[:2]]); print(next(x['udid'] for k in reversed(r) for x in d[k] if x['name'].startswith('iPhone 1')))")
           xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
           xcrun --sdk iphonesimulator clang -arch arm64 -mios-simulator-version-min=26.0 -fobjc-arc -framework Foundation probe/dump.m -o build/dump
           codesign -s - build/dump

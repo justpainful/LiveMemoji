@@ -18,7 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Memoji saved on this iPhone. Empty when iOS does not let this app read them.
 - (void)readOwn:(void (^)(NSArray<NSData *> *found))done;
 /// The Memoji on the owner's own contact card. iOS asks for permission first.
-- (void)readFromMyCard:(void (^)(NSData *_Nullable found))done;
+- (void)readFromMyCard:(void (^)(NSData *_Nullable found))done NS_SWIFT_NAME(readFromMyCard(_:));
 - (BOOL)show:(nullable NSData *)memoji;
 - (void)react:(NSString *)name;
 - (void)followFace:(BOOL)on;
