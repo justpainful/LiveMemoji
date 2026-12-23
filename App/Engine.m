@@ -256,7 +256,11 @@
                                        simd_quaternion((float)(sin(t * 0.6) * 0.04), simd_make_float3(0, 0, 1))));
       SEND(void, simd_quatf)(pose, turn, q);
     }
-    SEND(void, id)(_avatar, NSSelectorFromString(@"setPose:"), pose);
+    SEL hold = NSSelectorFromString(@"lockAvatar"), let = NSSelectorFromString(@"unlockAvatar");   // the drawing runs on its own queue
+    BOOL can = [_view respondsToSelector:hold] && [_view respondsToSelector:let];
+    if (can) SEND(void)(_view, hold);
+    @try { SEND(void, id)(_avatar, NSSelectorFromString(@"setPose:"), pose); }
+    @finally { if (can) SEND(void)(_view, let); }
   } @catch (NSException *e) {
     [self note:[@"idle: " stringByAppendingString:e.description]];
     [_link invalidate]; _link = nil;

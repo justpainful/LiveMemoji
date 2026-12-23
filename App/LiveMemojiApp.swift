@@ -2,9 +2,11 @@ import SwiftUI
 
 @main
 struct LiveMemojiApp: App {
+    init() { logCrashes() }
+
     var body: some Scene {
         WindowGroup {
-            HomeView()
+            Group { if CommandLine.arguments.contains("-try") { TryView().ignoresSafeArea() } else { HomeView() } }
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "ar"))
         }
@@ -98,4 +100,10 @@ struct MemojiStage: UIViewRepresentable {
         return box
     }
     func updateUIView(_ box: UIView, context: Context) {}
+}
+
+/// The engine tests, run in the simulator with `-try <number>`.
+struct TryView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> TryController { TryController() }
+    func updateUIViewController(_ controller: TryController, context: Context) {}
 }

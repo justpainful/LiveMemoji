@@ -44,8 +44,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # started by hand: the Intel Macs only, which are usually free
-        image: ${{ fromJSON(github.event_name == 'push' && '["macos-26","macos-15","xcode-27"]' || '["macos-15-intel"]') }}
+        # started by hand: one kind only
+        image: ${{ fromJSON(github.event_name == 'push' && '["macos-26","macos-15","xcode-27"]' || '["macos-15"]') }}
     runs-on: ${{ matrix.image }}
     timeout-minutes: 30
     steps:
@@ -66,11 +66,17 @@ jobs:
           APP=com.justpainful.LiveMemoji
           shot() { xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
           report() { cat "$(xcrun simctl get_app_container "$UDID" $APP data)/Documents/report.txt" > "out/$1.txt" || true; }
+          for n in 1 2 3 4 5 6 7 8; do
+            xcrun simctl launch "$UDID" $APP -try $n || true; sleep 9; shot try$n; report try$n
+            cp "$(xcrun simctl get_app_container "$UDID" $APP data)/Documents/picture.png" out/picture$n.png 2>/dev/null || true
+            rm -f "$(xcrun simctl get_app_container "$UDID" $APP data)"/Documents/*
+            xcrun simctl terminate "$UDID" $APP 2>/dev/null || true
+          done
           xcrun simctl launch "$UDID" $APP -react || true; sleep 11; shot home; sleep 3; shot react; sleep 5; shot rest; report home
           xcrun simctl terminate "$UDID" $APP || true
           xcrun simctl launch "$UDID" $APP -editor || true; sleep 14; shot editor; report editor
           cp ~/Library/Logs/DiagnosticReports/LiveMemoji* out/ 2>/dev/null || true
-          cat out/home.txt out/editor.txt
+          tail -n 40 out/*.txt | grep -v "^  [+-]" | cut -c1-200 | head -300
       - uses: actions/upload-artifact@v4
         if: always()
         with:
