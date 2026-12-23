@@ -1,0 +1,43 @@
+name: Intro
+
+on: workflow_dispatch
+
+concurrency:
+  group: intro
+  cancel-in-progress: true
+
+jobs:
+  look:
+    name: Look at the intro on ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | grep -v Candidate | sort -V | tail -1)" && xcodebuild -version
+      - run: brew install xcodegen && xcodegen generate && mkdir -p out build
+      - name: Build, then film it
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; r=sorted((k for k in d if 'iOS' in k), key=lambda k:[int(x) for x in re.findall('[0-9]+',k.split('iOS-')[1])[:2]]); print(next(x['udid'] for k in reversed(r) for x in d[k] if x['name'].startswith('iPhone 1')))")
+          xcodebuild build -project LiveMemoji.xcodeproj -scheme LiveMemoji -configuration Release \
+            -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -derivedDataPath build/sim > out/sim.log 2>&1 || { grep "error:" out/sim.log | sort -u | head -40; exit 1; }
+          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/LiveMemoji.app
+          APP=com.justpainful.LiveMemoji
+          xcrun simctl io "$UDID" screenshot out/springboard.png || true
+          xcrun simctl launch "$UDID" $APP -introsheet; sleep 8; xcrun simctl io "$UDID" screenshot out/sheet.png
+          xcrun simctl terminate "$UDID" $APP; sleep 2
+          film() { xcrun simctl io "$UDID" recordVideo --codec=h264 --force "out/$1.mp4" & F=$!; sleep 4; }
+          stop() { kill -INT $F; wait $F || true; }
+          film open; xcrun simctl launch "$UDID" $APP -introonly; sleep 8; stop
+          film again; xcrun simctl launch "$UDID" com.apple.Preferences; sleep 4; xcrun simctl launch "$UDID" $APP; sleep 7; stop
+          xcrun simctl io "$UDID" screenshot out/after.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: intro-${{ matrix.image }}
+          path: out/

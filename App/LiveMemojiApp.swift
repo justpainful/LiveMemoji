@@ -6,7 +6,12 @@ struct LiveMemojiApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group { if CommandLine.arguments.contains("-try") { TryView().ignoresSafeArea() } else { HomeView() } }
+            Group {
+                if CommandLine.arguments.contains("-try") { TryView().ignoresSafeArea() }
+                else if CommandLine.arguments.contains("-introsheet") { IntroSheet() }
+                else if CommandLine.arguments.contains("-introonly") { Text("Alike").font(.largeTitle).modifier(Intro()) }
+                else { HomeView().modifier(Intro()) }
+            }
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "ar"))
         }
