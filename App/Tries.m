@@ -52,8 +52,12 @@ static void setFormatHere(id self, SEL sel, NSUInteger f) {
   });
   BOOL ok = [known containsIndex:f], fresh = NO;
   @synchronized(seen) { if (![seen containsIndex:f]) { [seen addIndex:f]; fresh = YES; } }
-  if (fresh) note(@"texture format %lu%@", (unsigned long)f, ok ? @"" : @" is not public, using RGBA16Float");
-  setFormat(self, sel, ok ? f : MTLPixelFormatRGBA16Float);
+  NSUInteger use = ok ? f : MTLPixelFormatRGBA16Float;
+  // The 1 and 2 channel sRGB formats exist on every iPhone but not in the simulator: the Memoji's own textures use the first.
+  if (f == MTLPixelFormatR8Unorm_sRGB) use = MTLPixelFormatR8Unorm;
+  if (f == MTLPixelFormatRG8Unorm_sRGB) use = MTLPixelFormatRG8Unorm;
+  if (fresh) note(use == f ? @"texture format %lu" : @"texture format %lu, using %lu here", (unsigned long)f, (unsigned long)use);
+  setFormat(self, sel, use);
 }
 static void allowFormats(void) {
   Class c = object_getClass([MTLTextureDescriptor new]);
