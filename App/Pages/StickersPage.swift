@@ -70,13 +70,12 @@ enum StickerArt {
             let words = NSAttributedString(string: word, attributes: [
                 .font: UIFont.systemFont(ofSize: 66, weight: .heavy),
                 .foregroundColor: UIColor.white,
-                .strokeColor: UIColor.black,
-                .strokeWidth: -5,
                 .shadow: shadow,
                 .paragraphStyle: style,
             ])
             let height = words.boundingRect(with: CGSize(width: side, height: side), options: .usesLineFragmentOrigin, context: nil).height
-            words.draw(in: CGRect(x: 0, y: side - height - 18, width: side, height: height))
+            let place = CGRect(x: 0, y: side - height - 18, width: side, height: height)
+            for _ in 0..<3 { words.draw(in: place) }                   // the shadow adds up into a soft dark edge
         }
     }
 
