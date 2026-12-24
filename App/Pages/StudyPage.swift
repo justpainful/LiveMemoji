@@ -113,7 +113,7 @@ struct StudyView: View {
     private func begin() {
         round = 0; resting = false
         untilStamp = Date.now.addingTimeInterval(Double(minutes * 60)).timeIntervalSince1970
-        IslandControl.start(.study, colour: 0x30D158, state)
+        IslandControl.start(.study, colour: 0x30D158, state, stale: until)
         if let until { IslandControl.notify("study", title: "خلصت الجلسة 🎉", body: "خذ استراحة خمس دقايق", at: until) }
         if let any = model.reactions.first(where: { $0.contains("thumb") || $0.contains("happy") }) { model.react(any) }
     }

@@ -42,7 +42,9 @@ struct IslandWidget: Widget {
             } compactLeading: {
                 IslandFace(name: state.face).frame(width: 26, height: 26)
             } compactTrailing: {
-                if let until = state.until, until > .now {
+                if context.attributes.kind == .study && context.isStale {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(colour)
+                } else if let until = state.until, until > .now {
                     Text(timerInterval: Date.now...until, countsDown: true).monospacedDigit().foregroundStyle(colour).frame(width: 44)
                 } else if day {
                     Image(systemName: state.exam ? "exclamationmark.circle.fill" : symbol(for: state.title)).foregroundStyle(colour)
@@ -72,6 +74,17 @@ struct IslandWidget: Widget {
     @ViewBuilder private func lock(_ context: ActivityViewContext<IslandAttributes>) -> some View {
         let state = context.state, colour = Color(hex: context.attributes.colour)
         switch context.attributes.kind {
+        case .study where context.isStale || (state.until.map { $0 <= .now } ?? false):
+            HStack(spacing: 14) {
+                IslandFace(name: Pose.happy.file).frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("خلصت الجلسة 🎉").font(.headline)
+                    Text("افتح Alike وكمل الجاية").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.white)
+            .padding(16)
         case .study:
             HStack(spacing: 14) {
                 IslandFace(name: state.face).frame(width: 64, height: 64)

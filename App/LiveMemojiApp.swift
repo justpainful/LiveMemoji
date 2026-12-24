@@ -39,7 +39,7 @@ struct Pages: View {
         .onOpenURL { store.open($0) }
         .onChange(of: page) { model.awake(page == .face) }
         .onChange(of: phase) {
-            if phase == .active { store.reread(); pending(); dressForNow(); IslandDay.keep(store.life) }
+            if phase == .active { store.reread(); pending(); dressForNow(); IslandControl.endFinished(); IslandDay.keep(store.life) }
             model.awake(phase == .active && page == .face)
         }
         .onReceive(NotificationCenter.default.publisher(for: .init("mood"))) { _ in store.reread() }

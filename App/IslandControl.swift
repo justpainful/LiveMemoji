@@ -16,8 +16,16 @@ import UserNotifications
         for one in Activity<IslandAttributes>.activities where one.attributes.kind == kind {
             Task {
                 let note = alert.map { AlertConfiguration(title: LocalizedStringResource(stringLiteral: state.title), body: LocalizedStringResource(stringLiteral: $0), sound: .default) }
-                await one.update(ActivityContent(state: state, staleDate: nil), alertConfiguration: note)
+                await one.update(ActivityContent(state: state, staleDate: state.until), alertConfiguration: note)
             }
+        }
+    }
+
+    /// A study round or an episode whose time has passed goes away when the app opens, since nothing runs while it is closed.
+    static func endFinished() {
+        for one in Activity<IslandAttributes>.activities where one.attributes.kind == .study || one.attributes.kind == .episode {
+            guard let until = one.content.state.until, until.addingTimeInterval(one.attributes.kind == .episode ? 3 * 3600 : 0) < .now else { continue }
+            Task { await one.end(nil, dismissalPolicy: .immediate) }
         }
     }
 
