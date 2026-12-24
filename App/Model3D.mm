@@ -438,7 +438,18 @@ static void addNode(Glb &g, Painter *painter, id node, NSSet *wanted, float scal
   dispatch_async(one, ^{
     say = line; NSData *file = nil; NSUserDefaults *kept = NSUserDefaults.standardUserDefaults; double began = CACurrentMediaTime();
     @try {
-      Class Memoji = NSClassFromString(@"AVTMemoji"); id avatar = recipe ? SEND(id, id, NSError **)((id)NSClassFromString(@"AVTAvatar"), S("avatarWithDataRepresentation:error:"), recipe, NULL) : SEND(id)((id)Memoji, S("neutralMemoji"));
+      __block id avatar = nil;
+      dispatch_sync(dispatch_get_main_queue(), ^{                  // the same way and the same thread as the live face
+        @try {
+          id plain = (id)NSClassFromString(@"AVTMemoji"); NSError *err = nil;
+          if (recipe) { avatar = SEND(id, id, NSError **)((id)NSClassFromString(@"AVTAvatar"), S("avatarWithDataRepresentation:error:"), recipe, &err); if (!avatar) note(@"could not open %lu bytes: %@ %ld", (unsigned long)recipe.length, err.domain, (long)err.code); }
+#if DEBUG
+          if (!avatar) avatar = SEND(id)(plain, S("neutralMemoji"));    // the simulator has nobody's Memoji
+#else
+          if (!recipe) avatar = SEND(id)(plain, S("neutralMemoji"));
+#endif
+        } @catch (NSException *e) { note(@"open: %@", e.name); }
+      });
 #if DEBUG
       if ([NSProcessInfo.processInfo.arguments containsObject:@"-random"]) SEND(void)(avatar, S("randomize"));
 #endif
