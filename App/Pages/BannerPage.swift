@@ -34,11 +34,45 @@ struct BannerLook: Equatable {
     var ink = Color.white
 }
 
+/// One face for a banner. Some of Apple's moves show the chest too, cut straight at the bottom: those stand on the
+/// lower edge of the picture, and where there is no edge to stand on they fade out instead.
+struct Cut {
+    let image: UIImage
+    let soft: UIImage
+    let bust: Bool
+    /// The empty part under the chest, of the side.
+    let gap: CGFloat
+
+    init(_ image: UIImage) {
+        self.image = image
+        let n = 128
+        var a = [UInt8](repeating: 0, count: n * n)
+        a.withUnsafeMutableBytes { raw in
+            guard let cg = image.cgImage, let c = CGContext(data: raw.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return }
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+        }
+        func wide(_ row: Int) -> Int { a[(row * n)..<((row + 1) * n)].reduce(0) { $0 + ($1 > 100 ? 1 : 0) } }
+        let last = (0..<n).last { wide($0) > 0 } ?? n - 1
+        bust = wide(max(0, last - 1)) > n * 42 / 100
+        gap = CGFloat(n - 1 - last) / CGFloat(n)
+        guard bust else { soft = image; return }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        let size = image.size, end = size.height * (1 - gap)
+        soft = UIGraphicsImageRenderer(size: size, format: format).image { x in
+            image.draw(in: CGRect(origin: .zero, size: size))
+            x.cgContext.setBlendMode(.destinationOut)
+            let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.black.withAlphaComponent(0).cgColor, UIColor.black.cgColor] as CFArray, locations: [0, 1])!
+            x.cgContext.drawLinearGradient(fade, start: CGPoint(x: 0, y: end * 0.74), end: CGPoint(x: 0, y: end * 0.985), options: .drawsAfterEndLocation)
+        }
+    }
+}
+
 /// The banner itself. All of it is in parts of the picture, so the preview and the saved file are the same drawing.
 struct BannerArt: View {
     var look: BannerLook
     var light: AvatarLook
-    var faces: [UIImage]
+    var faces: [Cut]
     var photo: UIImage?
     var shape: BannerShape
     var width: CGFloat
@@ -72,8 +106,14 @@ struct BannerArt: View {
         CGPoint(x: width / 2 + (x - 0.5) * liveW + look.shift.width * width, y: height / 2 + (y - 0.5) * liveH + look.shift.height * height)
     }
 
+    /// A chest stands on the lower edge, and can only be pulled further down.
+    private func stands(_ face: Cut) -> Bool { face.bust && shape.live.height == 1 }
+    private func floor(_ face: Cut, _ big: CGFloat) -> CGFloat { height - big / 2 + face.gap * big + 1 + max(0, look.shift.height) * height }
+
     private var one: some View {
-        LitFace(look: light, image: faces[0], big: liveH * 0.88 * look.size, unit: liveH).position(at(0.73, 0.52))
+        let face = faces[0], up = stands(face), big = liveH * (up ? 0.93 : 0.88) * look.size, p = at(0.73, 0.52)
+        return LitFace(look: light, image: up ? face.image : face.soft, big: big, unit: liveH)
+            .position(x: p.x, y: up ? floor(face, big) : p.y)
     }
 
     /// Side by side, the middle one in front. With words they keep to the right half.
@@ -83,9 +123,10 @@ struct BannerArt: View {
         let step = n > 1 ? min(big * 0.86, max(0, room - big) / CGFloat(n - 1)) : 0
         return ForEach(0..<n, id: \.self) { i in
             let off = CGFloat(i) - middle, far = middle > 0 ? abs(off) / middle : 0
-            LitFace(look: light, image: faces[i], big: big * (1 - 0.16 * far), unit: liveH)
-                .rotationEffect(.degrees(Double(off) * 3))
-                .position(at(hasWords ? 0.71 : 0.5, 0.52 + 0.05 * far)).offset(x: off * step)
+            let face = faces[i], up = stands(face), mine = big * (1 - 0.16 * far) * (up ? 1.12 : 1), p = at(hasWords ? 0.71 : 0.5, 0.52 + 0.05 * far)
+            LitFace(look: light, image: up ? face.image : face.soft, big: mine, unit: liveH)
+                .rotationEffect(.degrees(up ? 0 : Double(off) * 3))
+                .position(x: p.x + off * step, y: up ? floor(face, mine) : p.y)
                 .zIndex(Double(1 - far))
         }
     }
@@ -98,7 +139,7 @@ struct BannerArt: View {
     private var loose: some View {
         ForEach(Self.places.indices, id: \.self) { i in
             let p = Self.places[i]
-            LitFace(look: light, image: faces[i % faces.count], big: liveH * p.big * look.size, unit: liveH * p.big)
+            LitFace(look: light, image: faces[i % faces.count].soft, big: liveH * p.big * look.size, unit: liveH * p.big)
                 .rotationEffect(.degrees(p.turn)).position(at(p.x, p.y))
         }
     }
@@ -117,7 +158,7 @@ struct BannerArt: View {
             }
         }
         return ForEach(spots, id: \.id) { one in
-            Image(uiImage: faces[one.face]).resizable().interpolation(.high).scaledToFit().frame(width: big, height: big)
+            Image(uiImage: faces[one.face].soft).resizable().interpolation(.high).scaledToFit().frame(width: big, height: big)
                 .shadow(color: .black.opacity(0.22), radius: big * 0.05, y: big * 0.04)
                 .rotationEffect(.degrees(-12)).position(one.p)
         }
@@ -143,7 +184,7 @@ struct BannerView: View {
     @State private var look = BannerLook()
     @State private var light = AvatarLook()
     @State private var names: [String] = []
-    @State private var faces: [String: UIImage] = [:]
+    @State private var faces: [String: Cut] = [:]
     @State private var photo: UIImage?
     @State private var guide = true
     @State private var from: CGSize?
@@ -154,7 +195,7 @@ struct BannerView: View {
     private static let most = 8
     /// One face uses the move that was picked last.
     private var used: [String] { look.plan == .one ? names.suffix(1) : names }
-    private var pictures: [UIImage] { used.compactMap { faces[$0] } }
+    private var pictures: [Cut] { used.compactMap { faces[$0] } }
 
     var body: some View {
         NavigationStack {
@@ -307,14 +348,14 @@ struct BannerView: View {
     }
 
     private func load() async {
-        for name in names where faces[name] == nil { if let one = await Faces.shared.move(name) { faces[name] = one } }
+        for name in names where faces[name] == nil { if let one = await Faces.shared.move(name) { faces[name] = Cut(one) } }
     }
 
     /// The same picture with every face drawn again at the size it has in the file.
     private func render() async -> Data? {
-        var sharp: [UIImage] = []
+        var sharp: [Cut] = []
         for name in used {
-            if look.plan != .pattern, let big = await Faces.shared.big(name, side: look.plan == .one ? 2048 : 1024) { sharp.append(big) }
+            if look.plan != .pattern, let big = await Faces.shared.big(name, side: look.plan == .one ? 2048 : 1024) { sharp.append(Cut(big)) }
             else if let small = faces[name] { sharp.append(small) }
         }
         let art = ImageRenderer(content: BannerArt(look: look, light: light, faces: sharp, photo: photo, shape: shape, width: shape.w / 2))

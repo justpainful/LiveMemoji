@@ -267,6 +267,12 @@ final class Faces {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            if CommandLine.arguments.contains("-chest"), name.count % 2 == 0 {
+                UIColor(red: 0.27, green: 0.35, blue: 0.43, alpha: 1).setFill()
+                UIBezierPath(roundedRect: CGRect(x: side * 0.16, y: side * 0.62, width: side * 0.68, height: side * 0.6), cornerRadius: side * 0.2).fill()
+                text.draw(at: CGPoint(x: side * 0.16, y: -side * 0.03), withAttributes: [.font: UIFont.systemFont(ofSize: side * 0.6)])
+                return
+            }
             text.draw(at: CGPoint(x: side / 120, y: -side * 0.058), withAttributes: [.font: UIFont.systemFont(ofSize: side * 0.875)])
         }
     }
