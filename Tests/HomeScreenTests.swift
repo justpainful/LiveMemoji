@@ -38,7 +38,12 @@ final class HomeScreenTests: XCTestCase {
             let row = home.collectionViews.cells.matching(NSPredicate(format: "label CONTAINS 'Alike'")).firstMatch
             if row.waitForExistence(timeout: 5) { row.tap() } else if found.firstMatch.exists { found.element(boundBy: found.count - 1).tap() } else { picture("no-row"); print(home.debugDescription); return XCTFail("no row") }
             sleep(3)
-            for _ in 0..<page { home.swipeLeft(); usleep(600_000) }
+            if pages.count == 2, turn == 0 {                                         // every trial, one picture each
+                for n in 0..<6 { sleep(2); picture("trial-\(n)"); home.swipeLeft(); usleep(600_000) }
+                for _ in 0..<5 { home.swipeRight(); usleep(600_000) }
+            } else {
+                for _ in 0..<page { home.swipeLeft(); usleep(600_000) }
+            }
             sleep(1)
             picture("gallery-\(turn)")
             let put = home.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch
