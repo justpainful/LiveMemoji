@@ -37,33 +37,28 @@ struct AvatarLook: Equatable {
     var turn = 0.0
 }
 
-/// The picture itself. Everything is a part of the side, so the preview and the saved file are the same drawing.
-struct AvatarArt: View {
-    var look: AvatarLook
-    var face: UIImage?
-    var photo: UIImage?
-    var side: CGFloat
-
-    private var colours: (top: Color, bottom: Color) {
-        if let own = look.own { return (Color(hex: own).mix(with: .white, by: 0.28), Color(hex: own)) }
-        return (Color(hex: look.back.top), Color(hex: look.back.bottom))
+extension AvatarLook {
+    var colours: (top: Color, bottom: Color) {
+        if let own { return (Color(hex: own).mix(with: .white, by: 0.28), Color(hex: own)) }
+        return (Color(hex: back.top), Color(hex: back.bottom))
     }
-    private var from: CGFloat { look.angle * 2 - 1 }                 // -1 left, 1 right
+    /// Where the light comes from: -1 left, 1 right.
+    var from: CGFloat { angle * 2 - 1 }
+}
+
+/// The wall behind the face: a colour or a photo, with the light on it. Any shape.
+struct LitBack: View {
+    var look: AvatarLook
+    var photo: UIImage?
+    var size: CGSize
+
+    private var colours: (top: Color, bottom: Color) { look.colours }
+    private var from: CGFloat { look.from }
 
     var body: some View {
         ZStack {
-            if !look.clear { back }
-            if let face { person(face) }
-        }
-        .frame(width: side, height: side)
-        .clipped()
-        .environment(\.layoutDirection, .leftToRight)
-    }
-
-    private var back: some View {
-        ZStack {
             if look.photo, let photo {
-                Color.black.overlay { Image(uiImage: photo).resizable().scaledToFill().blur(radius: side * 0.06 * look.blur) }.clipped()
+                Color.black.overlay { Image(uiImage: photo).resizable().scaledToFill().blur(radius: size.height * 0.06 * look.blur) }.clipped()
             } else {
                 LinearGradient(colors: [colours.top, colours.bottom], startPoint: .top, endPoint: .bottom)
             }
@@ -83,21 +78,30 @@ struct AvatarArt: View {
         RadialGradient(stops: (0...12).map { i in
             let t = Double(i) / 12, fall = 0.5 + 0.5 * cos(.pi * t)
             return .init(color: colour.opacity(strength * (0.4 + look.power * 0.6) * fall), location: t)
-        },                     center: UnitPoint(x: 0.5 + from * 0.22, y: 0.38), startRadius: 0, endRadius: side * reach * 1.35)
+        }, center: UnitPoint(x: 0.5 + from * 0.22, y: 0.38), startRadius: 0, endRadius: max(size.height, size.width * 0.55) * reach * 1.35)
     }
+}
 
-    private func person(_ image: UIImage) -> some View {
-        let big = side * look.size, face = Image(uiImage: image).resizable().interpolation(.high).scaledToFit().frame(width: big, height: big)
+/// The Memoji with the same light on it. `unit` is the size of the picture it stands in.
+struct LitFace: View {
+    var look: AvatarLook
+    var image: UIImage
+    var big: CGFloat
+    var unit: CGFloat
+
+    private var colours: (top: Color, bottom: Color) { look.colours }
+    private var from: CGFloat { look.from }
+
+    var body: some View {
+        let face = Image(uiImage: image).resizable().interpolation(.high).scaledToFit().frame(width: big, height: big)
         return ZStack {
             if !look.clear, look.light != .plain {                                          // the soft shadow on the wall
-                face.colorMultiply(.black).opacity(0.28).blur(radius: side * 0.035).offset(x: -from * side * 0.03, y: side * 0.035)
+                face.colorMultiply(.black).opacity(0.28).blur(radius: unit * 0.035).offset(x: -from * unit * 0.03, y: unit * 0.035)
             }
             face
             if look.light != .plain { shade.frame(width: big, height: big).mask { face } }
             if look.light == .rim || look.light == .night { edge(face, big) }
         }
-        .rotationEffect(.degrees(look.turn))
-        .position(x: side * look.x, y: side * look.y)
     }
 
     /// Light on one side of the face and shadow on the other.
@@ -127,6 +131,28 @@ struct AvatarArt: View {
     }
 }
 
+/// The picture itself. Everything is a part of the side, so the preview and the saved file are the same drawing.
+struct AvatarArt: View {
+    var look: AvatarLook
+    var face: UIImage?
+    var photo: UIImage?
+    var side: CGFloat
+
+    var body: some View {
+        ZStack {
+            if !look.clear { LitBack(look: look, photo: photo, size: CGSize(width: side, height: side)) }
+            if let face {
+                LitFace(look: look, image: face, big: side * look.size, unit: side)
+                    .rotationEffect(.degrees(look.turn))
+                    .position(x: side * look.x, y: side * look.y)
+            }
+        }
+        .frame(width: side, height: side)
+        .clipped()
+        .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
 /// Makes a profile picture of the Memoji and saves it at full quality.
 struct AvatarView: View {
     @Environment(\.dismiss) private var dismiss
@@ -136,7 +162,6 @@ struct AvatarView: View {
     @State private var move = ""
     @State private var face: UIImage?
     @State private var photo: UIImage?
-    @State private var chosen: PhotosPickerItem?
     @State private var round = false
     @State private var drawing = false
     @State private var said: String?
@@ -149,7 +174,7 @@ struct AvatarView: View {
             VStack(spacing: 0) {
                 preview
                 ScrollView {
-                    VStack(spacing: 14) { pose; back; light; place }.padding(.horizontal, 16).padding(.vertical, 6).padding(.bottom, 24)
+                    VStack(spacing: 14) { pose; BackCard(look: $look, photo: $photo); LightCard(look: $look); place }.padding(.horizontal, 16).padding(.vertical, 6).padding(.bottom, 24)
                 }
             }
             .background(Color(.systemGroupedBackground))
@@ -172,7 +197,6 @@ struct AvatarView: View {
             #endif
         }
         .onChange(of: move) { Task { await draw() } }
-        .onChange(of: chosen) { Task { await take() } }
     }
 
     private var preview: some View {
@@ -197,7 +221,7 @@ struct AvatarView: View {
     }
 
     private var pose: some View {
-        card("الحركة", "face.smiling") {
+        ArtCard("الحركة", "face.smiling") {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
                     ForEach(model.reactions, id: \.self) { name in
@@ -215,70 +239,13 @@ struct AvatarView: View {
         }
     }
 
-    private var back: some View {
-        card("الخلفية", "paintpalette.fill") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(AvatarLook.backs) { one in
-                        Button { look.back = one; look.own = nil; look.photo = false; look.clear = false } label: {
-                            Circle().fill(LinearGradient(colors: [Color(hex: one.top), Color(hex: one.bottom)], startPoint: .top, endPoint: .bottom))
-                                .stroke(Color(.separator), lineWidth: 0.5).frame(width: 42, height: 42).padding(4)
-                                .overlay { if look.back == one, look.own == nil, !look.photo, !look.clear { Circle().strokeBorder(Color.accentColor, lineWidth: 3) } }
-                        }
-                        .buttonStyle(.plain).accessibilityLabel(one.name)
-                    }
-                    ColorPicker("لون ثاني", selection: Binding(get: { Color(hex: look.own ?? look.back.bottom) }, set: { look.own = $0.hex; look.photo = false; look.clear = false }), supportsOpacity: false)
-                        .labelsHidden().scaleEffect(1.3).frame(width: 50, height: 50)
-                }
-                .padding(.horizontal, 16)
-            }
-            .padding(.horizontal, -16)
-            PhotosPicker(selection: $chosen, matching: .images) {
-                Label(look.photo ? "غير الصورة" : "صورة من الألبوم", systemImage: "photo.fill").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).font(.headline)
-            if look.photo { slider("تمويه", "camera.aperture", $look.blur, 0...1) }
-            Toggle(isOn: $look.clear) { Label("بدون خلفية", systemImage: "square.dashed") }
-        }
-    }
-
-    private var light: some View {
-        card("الإضاءة", "light.max") {
-            HStack(spacing: 8) {
-                ForEach(AvatarLook.Light.allCases) { one in
-                    Button { look.light = one } label: {
-                        VStack(spacing: 6) { Image(systemName: one.symbol).font(.title3); Text(one.name).font(.caption.weight(.semibold)) }
-                            .frame(maxWidth: .infinity).frame(height: 62)
-                            .foregroundStyle(look.light == one ? Color.white : Color.primary)
-                            .background(look.light == one ? Color.accentColor : Color(.tertiarySystemFill), in: .rect(cornerRadius: 16))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            if look.light != .plain {
-                slider("القوة", "sun.max.fill", $look.power, 0...1)
-                slider("المكان", "arrow.left.and.right", $look.angle, 0...1).environment(\.layoutDirection, .leftToRight)
-            }
-        }
-    }
-
     private var place: some View {
-        card("الشكل", "crop") {
+        ArtCard("الشكل", "crop") {
             Toggle(isOn: $round) { Label("شوفها دائرة", systemImage: "circle.dashed") }
-            slider("الحجم", "arrow.up.left.and.arrow.down.right", $look.size, 0.4...1.4)
-            slider("الميلان", "rotate.right", $look.turn, -30...30)
+            ArtSlider("الحجم", "arrow.up.left.and.arrow.down.right", $look.size, 0.4...1.4)
+            ArtSlider("الميلان", "rotate.right", $look.turn, -30...30)
             if let file { ShareLink(item: file) { Label("أرسلها", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).font(.headline) }
         }
-    }
-
-    private func card(_ title: String, _ symbol: String, @ViewBuilder _ inside: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 14) { Label(title, systemImage: symbol).font(.headline); inside() }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26)).clipShape(.rect(cornerRadius: 26))
-    }
-
-    private func slider(_ title: String, _ symbol: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 12) { Label(title, systemImage: symbol).frame(width: 112, alignment: .leading); Slider(value: value, in: range).accessibilityLabel(title) }
     }
 
     #if DEBUG
@@ -311,11 +278,6 @@ struct AvatarView: View {
         if let big = await Faces.shared.big(name), move == name { face = big }
     }
 
-    private func take() async {
-        guard let raw = try? await chosen?.loadTransferable(type: Data.self), let image = UIImage(data: raw)?.fitted(2400) else { return }
-        photo = image; look.photo = true; look.clear = false; look.own = nil
-    }
-
     private func save() async {
         let art = ImageRenderer(content: AvatarArt(look: look, face: face, photo: photo, side: Self.side / 2))
         art.scale = 2
@@ -324,11 +286,7 @@ struct AvatarView: View {
         let url = URL.temporaryDirectory.appending(path: "Alike.png")
         try? data.write(to: url, options: .atomic)
         file = url
-        guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { said = "ما عندي إذن للصور. تقدر ترسلها من زر أرسلها تحت"; return }
-        do {
-            try await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }
-            said = "انحفظت في الصور"
-        } catch { said = "ما انحفظت. جرب زر أرسلها تحت" }
+        said = await Gallery.keep(data)
     }
 }
 
@@ -340,5 +298,105 @@ private struct Squares: View {
             c.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(.systemGray5)))
             for i in 0..<n { for j in 0..<n where (i + j) % 2 == 0 { c.fill(Path(CGRect(x: CGFloat(i) * s, y: CGFloat(j) * s, width: s, height: s)), with: .color(Color(.systemGray6))) } }
         }
+    }
+}
+
+// MARK: Shared with the banner page
+
+struct ArtCard<Inside: View>: View {
+    var title: String
+    var symbol: String
+    var inside: Inside
+    init(_ title: String, _ symbol: String, @ViewBuilder _ inside: () -> Inside) { self.title = title; self.symbol = symbol; self.inside = inside() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) { Label(title, systemImage: symbol).font(.headline); inside }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26)).clipShape(.rect(cornerRadius: 26))
+    }
+}
+
+struct ArtSlider: View {
+    var title: String
+    var symbol: String
+    @Binding var value: Double
+    var range: ClosedRange<Double>
+    init(_ title: String, _ symbol: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) { self.title = title; self.symbol = symbol; _value = value; self.range = range }
+    var body: some View {
+        HStack(spacing: 12) { Label(title, systemImage: symbol).frame(width: 112, alignment: .leading); Slider(value: $value, in: range).accessibilityLabel(title) }
+    }
+}
+
+struct BackCard: View {
+    @Binding var look: AvatarLook
+    @Binding var photo: UIImage?
+    var clearable = true
+    @State private var chosen: PhotosPickerItem?
+
+    var body: some View {
+        ArtCard("الخلفية", "paintpalette.fill") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(AvatarLook.backs) { one in
+                        Button { look.back = one; look.own = nil; look.photo = false; look.clear = false } label: {
+                            Circle().fill(LinearGradient(colors: [Color(hex: one.top), Color(hex: one.bottom)], startPoint: .top, endPoint: .bottom))
+                                .stroke(Color(.separator), lineWidth: 0.5).frame(width: 42, height: 42).padding(4)
+                                .overlay { if look.back == one, look.own == nil, !look.photo, !look.clear { Circle().strokeBorder(Color.accentColor, lineWidth: 3) } }
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(one.name)
+                    }
+                    ColorPicker("لون ثاني", selection: Binding(get: { Color(hex: look.own ?? look.back.bottom) }, set: { look.own = $0.hex; look.photo = false; look.clear = false }), supportsOpacity: false)
+                        .labelsHidden().scaleEffect(1.3).frame(width: 50, height: 50)
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.horizontal, -16)
+            PhotosPicker(selection: $chosen, matching: .images) {
+                Label(look.photo ? "غير الصورة" : "صورة من الألبوم", systemImage: "photo.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).font(.headline)
+            if look.photo { ArtSlider("تمويه", "camera.aperture", $look.blur, 0...1) }
+            if clearable { Toggle(isOn: $look.clear) { Label("بدون خلفية", systemImage: "square.dashed") } }
+        }
+        .onChange(of: chosen) { Task { await take() } }
+    }
+
+    private func take() async {
+        guard let raw = try? await chosen?.loadTransferable(type: Data.self), let image = UIImage(data: raw)?.fitted(2400) else { return }
+        photo = image; look.photo = true; look.clear = false; look.own = nil
+    }
+}
+
+struct LightCard: View {
+    @Binding var look: AvatarLook
+
+    var body: some View {
+        ArtCard("الإضاءة", "light.max") {
+            HStack(spacing: 8) {
+                ForEach(AvatarLook.Light.allCases) { one in
+                    Button { look.light = one } label: {
+                        VStack(spacing: 6) { Image(systemName: one.symbol).font(.title3); Text(one.name).font(.caption.weight(.semibold)) }
+                            .frame(maxWidth: .infinity).frame(height: 62)
+                            .foregroundStyle(look.light == one ? Color.white : Color.primary)
+                            .background(look.light == one ? Color.accentColor : Color(.tertiarySystemFill), in: .rect(cornerRadius: 16))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if look.light != .plain {
+                ArtSlider("القوة", "sun.max.fill", $look.power, 0...1)
+                ArtSlider("المكان", "arrow.left.and.right", $look.angle, 0...1).environment(\.layoutDirection, .leftToRight)
+            }
+        }
+    }
+}
+
+/// Into the owner's photos, and what to tell them.
+enum Gallery {
+    static func keep(_ data: Data) async -> String {
+        guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { return "ما عندي إذن للصور. تقدر ترسلها من زر أرسلها تحت" }
+        do {
+            try await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }
+            return "انحفظت في الصور"
+        } catch { return "ما انحفظت. جرب زر أرسلها تحت" }
     }
 }

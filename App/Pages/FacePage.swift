@@ -6,7 +6,7 @@ struct FacePage: View {
     @Environment(Store.self) private var store
     @State private var sheet: Sheet?
 
-    enum Sheet: Identifiable { case moves, widgets, report, maker, faces, avatar, model; var id: Self { self } }
+    enum Sheet: Identifiable { case moves, widgets, report, maker, faces, avatar, banner, model; var id: Self { self } }
 
     var body: some View {
         @Bindable var model = model
@@ -34,6 +34,7 @@ struct FacePage: View {
                     Menu("المزيد", systemImage: "ellipsis") {
                         Button("ميموجياتي", systemImage: "person.2.crop.square.stack") { sheet = .faces }
                         Button("صورة افتار", systemImage: "person.crop.square") { sheet = .avatar }
+                        Button("بانر وهيدر", systemImage: "rectangle.on.rectangle.angled") { sheet = .banner }
                         Button("مجسم للكمبيوتر", systemImage: "rotate.3d") { sheet = .model }
                         Button("الودجت", systemImage: "square.grid.2x2") { sheet = .widgets }
                         Toggle("توفير الطاقة", systemImage: "leaf", isOn: $model.saving)
@@ -52,6 +53,7 @@ struct FacePage: View {
                 case .maker: MakerView(custom: Custom())
                 case .faces: OwnFacesView()
                 case .avatar: AvatarView()
+                case .banner: BannerView()
                 case .model: ModelView()
                 }
             }
@@ -76,6 +78,7 @@ struct FacePage: View {
             if CommandLine.arguments.contains("-maker") { sheet = .maker }
             if CommandLine.arguments.contains("-faces") { sheet = .faces }
             if CommandLine.arguments.contains("-avatar") { sheet = .avatar }
+            if CommandLine.arguments.contains("-banner") { sheet = .banner }
             if CommandLine.arguments.contains("-model") { sheet = .model }
             if CommandLine.arguments.contains("-moves") { try? await Task.sleep(for: .seconds(4)); sheet = .moves }
         }

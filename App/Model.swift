@@ -241,7 +241,7 @@ final class Faces {
     }
 
     /// The same reaction at full quality, for a picture to keep. Not stored.
-    func big(_ name: String) async -> UIImage? { await draw(name, side: 2048) }
+    func big(_ name: String, side: Double = 2048) async -> UIImage? { await draw(name, side: side) }
 
     /// One at a time: each is a full drawing of the face.
     private func draw(_ name: String, as pose: Pose? = nil, side: Double = 480) async -> UIImage? {
