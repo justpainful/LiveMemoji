@@ -16,8 +16,8 @@ struct ModelView: View {
                     }
                 if file != nil {
                     Text("المجسم جاهز").font(.title2.bold())
-                    Text("أرسله لكمبيوترك وافتحه في بلندر أو عارض ثلاثي الأبعاد في ويندوز. حركات الوجه موجودة فيه، تلقاها في بلندر تحت Shape Keys.\n\(size)")
-                        .foregroundStyle(.secondary)
+                    Text("أرسله لكمبيوترك وافتحه في بلندر أو ويندوز. حركات الوجه داخله تحت Shape Keys.\n\(size)")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else if failed {
                     Text("ما طلع المجسم").font(.title2.bold())
                     Text("أرسل لي التقرير من المزيد وأصلحه").foregroundStyle(.secondary)
