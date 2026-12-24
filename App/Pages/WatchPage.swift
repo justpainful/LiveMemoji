@@ -31,7 +31,6 @@ struct WatchView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { time in
             ZStack {
-                Image("WatchRoom").resizable().scaledToFill().ignoresSafeArea()
                 LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
                 MemojiStage().frame(height: 380).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 120)
                 VStack(spacing: 0) {
@@ -42,6 +41,7 @@ struct WatchView: View {
                 .padding(.horizontal, 18)
                 HStack { Spacer(); feelButtons }.padding(.trailing, 14)
             }
+            .background { Image("WatchRoom").resizable().scaledToFill().ignoresSafeArea() }   // a background, so its width does not push the page wider
         }
         .preferredColorScheme(.dark)
         .onAppear { model.awake(true); if started == 0 { started = Date.now.timeIntervalSince1970 } }
