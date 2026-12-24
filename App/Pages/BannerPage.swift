@@ -12,8 +12,8 @@ struct BannerShape: Identifiable, Equatable {
     static func == (a: BannerShape, b: BannerShape) -> Bool { a.name == b.name }
 
     static let all = [
-        BannerShape(name: "بانر ديسكورد", symbol: "gamecontroller.fill", w: 2040, h: 720, spot: (0.18, 0.135)),
-        BannerShape(name: "هيدر اكس", symbol: "at", w: 3000, h: 1000, spot: (0.14, 0.10)),
+        BannerShape(name: "بانر ديسكورد", symbol: "gamecontroller.fill", w: 2040, h: 720, live: CGSize(width: 0.96, height: 0.94), spot: (0.18, 0.135)),
+        BannerShape(name: "هيدر اكس", symbol: "at", w: 3000, h: 1200, live: CGSize(width: 0.96, height: 0.84), spot: (0.14, 0.10)),
         BannerShape(name: "بانر سيرفر", symbol: "person.3.fill", w: 1920, h: 1080),
         BannerShape(name: "يوتيوب", symbol: "play.rectangle.fill", w: 2560, h: 1440, live: CGSize(width: 0.604, height: 0.294)),
         BannerShape(name: "تويتش", symbol: "tv.fill", w: 2400, h: 960),
@@ -42,6 +42,8 @@ struct Cut {
     let bust: Bool
     /// The empty part under the chest, of the side.
     let gap: CGFloat
+    /// How much of the side the person fills from left to right.
+    let wide: CGFloat
 
     init(_ image: UIImage) {
         self.image = image
@@ -51,10 +53,12 @@ struct Cut {
             guard let cg = image.cgImage, let c = CGContext(data: raw.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return }
             c.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
         }
-        func wide(_ row: Int) -> Int { a[(row * n)..<((row + 1) * n)].reduce(0) { $0 + ($1 > 100 ? 1 : 0) } }
-        let last = (0..<n).last { wide($0) > 0 } ?? n - 1
-        bust = wide(max(0, last - 1)) > n * 42 / 100
+        func filled(_ row: Int) -> Int { a[(row * n)..<((row + 1) * n)].reduce(0) { $0 + ($1 > 100 ? 1 : 0) } }
+        let last = (0..<n).last { filled($0) > 0 } ?? n - 1
+        bust = filled(max(0, last - 1)) > n * 42 / 100
         gap = CGFloat(n - 1 - last) / CGFloat(n)
+        let columns = (0..<n).filter { x in (0..<n).contains { a[$0 * n + x] > 100 } }
+        wide = columns.isEmpty ? 1 : CGFloat(columns.last! - columns.first! + 1) / CGFloat(n)
         guard bust else { soft = image; return }
         let format = UIGraphicsImageRendererFormat()
         format.scale = image.scale
@@ -107,7 +111,7 @@ struct BannerArt: View {
     }
 
     /// A chest stands on the lower edge, and can only be pulled further down.
-    private func stands(_ face: Cut) -> Bool { face.bust && shape.live.height == 1 }
+    private func stands(_ face: Cut) -> Bool { face.bust && shape.live.height > 0.8 }
     private func floor(_ face: Cut, _ big: CGFloat) -> CGFloat { height - big / 2 + face.gap * big + 1 + max(0, look.shift.height) * height }
 
     private var one: some View {
@@ -116,18 +120,28 @@ struct BannerArt: View {
             .position(x: p.x, y: up ? floor(face, big) : p.y)
     }
 
-    /// Side by side, the middle one in front. With words they keep to the right half.
+    /// Side by side with the same space between them, clear of the words and of the profile picture.
     private var row: some View {
         let n = faces.count, middle = CGFloat(n - 1) / 2
-        let room = liveW * (hasWords ? 0.52 : 0.94), big = min(liveH * 0.74, room * 0.7) * look.size
-        let step = n > 1 ? min(big * 0.86, max(0, room - big) / CGFloat(n - 1)) : 0
+        let room = liveW * (hasWords ? 0.52 : shape.spot != nil ? 0.80 : 0.94), centre = hasWords ? 0.71 : shape.spot != nil ? 0.59 : 0.5
+        func far(_ i: Int) -> CGFloat { middle > 0 ? abs(CGFloat(i) - middle) / middle : 0 }
+        var bigs = (0..<n).map { liveH * 0.80 * (1 - 0.12 * far($0)) * (stands(faces[$0]) ? 1.1 : 1) * look.size }
+        func widths() -> [CGFloat] { zip(bigs, faces).map { $0 * $1.wide } }
+        var between = liveH * 0.075
+        if n > 1 {                                   // too many: closer together first, then smaller
+            let all = widths().reduce(0, +), least = -0.22 * all / CGFloat(n)
+            between = min(between, max(least, (room - all) / CGFloat(n - 1)))
+        }
+        let total = widths().reduce(0, +) + between * CGFloat(n - 1)
+        if total > room { bigs = bigs.map { $0 * room / total }; between *= room / total }
+        let wide = widths(), length = wide.reduce(0, +) + between * CGFloat(n - 1)
+        var spots: [CGFloat] = [], x = at(centre, 0).x - length / 2
+        for one in wide { spots.append(x + one / 2); x += one + between }
         return ForEach(0..<n, id: \.self) { i in
-            let off = CGFloat(i) - middle, far = middle > 0 ? abs(off) / middle : 0
-            let face = faces[i], up = stands(face), mine = big * (1 - 0.16 * far) * (up ? 1.12 : 1), p = at(hasWords ? 0.71 : 0.5, 0.52 + 0.05 * far)
-            LitFace(look: light, image: up ? face.image : face.soft, big: mine, unit: liveH)
-                .rotationEffect(.degrees(up ? 0 : Double(off) * 3))
-                .position(x: p.x + off * step, y: up ? floor(face, mine) : p.y)
-                .zIndex(Double(1 - far))
+            let face = faces[i], up = stands(face)
+            LitFace(look: light, image: up ? face.image : face.soft, big: bigs[i], unit: liveH)
+                .position(x: spots[i], y: up ? floor(face, bigs[i]) : at(0, 0.52).y)
+                .zIndex(Double(1 - far(i)))
         }
     }
 
@@ -263,7 +277,7 @@ struct BannerView: View {
             Circle().fill(.black.opacity(0.28)).strokeBorder(.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                 .frame(width: size.width * spot.r * 2, height: size.width * spot.r * 2)
                 .position(x: size.width * spot.x, y: size.height).allowsHitTesting(false)
-        } else if shape.live.height < 1 {
+        } else if shape.live.height < 0.8 {
             RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                 .frame(width: size.width * shape.live.width, height: size.height * shape.live.height).allowsHitTesting(false)
         }
@@ -286,7 +300,7 @@ struct BannerView: View {
             }
             .padding(.horizontal, -16)
             if shape.spot != nil { Toggle(isOn: $guide) { Label("وريني مكان الافتار", systemImage: "circle.dashed") } }
-            else if shape.live.height < 1 { Toggle(isOn: $guide) { Label("وريني اللي يطلع في الجوال", systemImage: "iphone") } }
+            else if shape.live.height < 0.8 { Toggle(isOn: $guide) { Label("وريني اللي يطلع في الجوال", systemImage: "iphone") } }
         }
     }
 
