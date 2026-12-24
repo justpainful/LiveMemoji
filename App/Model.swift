@@ -183,6 +183,18 @@ final class Model {
         return true
     }
 
+    /// Claude's own character, made once from Apple's plain Memoji: copper hair, round gold glasses, an orange cardigan.
+    func makeClaude() {
+        guard !faces.isEmpty, !faces.contains(where: { $0.name == "كلاود" }),
+              let data = engine.dress(Data(), parts: [1: "wavy_short_up_bedHead", 4: "none", 5: "round", 34: "cardigan"],
+                                      colours: [1: ["Auburn"], 5: ["Gold"], 34: ["Orange", "White"]]),
+              engine.accepts(data) else { return }
+        faces.append(OwnFace(name: "كلاود", data: data))
+        store()
+        drawMissing()
+    }
+    var claude: OwnFace? { faces.first { $0.name == "كلاود" && $0.parent == nil } }
+
     /// The name of the outfit worn now, when it is one of the ready ones.
     var wearing: String? { faces.first { $0.id == current }?.name }
 

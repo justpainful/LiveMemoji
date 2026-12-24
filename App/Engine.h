@@ -45,7 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)still:(NSString *)name of:(nullable NSData *)memoji side:(double)side done:(void (^)(UIImage *_Nullable picture))done NS_SWIFT_NAME(still(_:of:side:done:));
 /// The same Memoji wearing other things. `parts` is Apple's category number (4 headwear, 5 eyewear, 34 outfit)
 /// to the part's name, "none" to take it off; `colours` is the category to colour names, one for each colour the part has.
-/// Nil when the engine cannot load the Memoji or a name is unknown.
+/// Empty data starts from Apple's plain Memoji. Nil when the engine cannot load the Memoji or a name is unknown.
 - (nullable NSData *)dress:(nullable NSData *)memoji parts:(NSDictionary<NSNumber *, NSString *> *)parts colours:(NSDictionary<NSNumber *, NSArray<NSString *> *> *)colours NS_SWIFT_NAME(dress(_:parts:colours:));
 /// What the Memoji wears now in one category, by Apple's name.
 - (nullable NSString *)part:(long)category of:(nullable NSData *)memoji NS_SWIFT_NAME(part(_:of:));

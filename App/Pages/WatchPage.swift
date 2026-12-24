@@ -14,6 +14,7 @@ struct WatchView: View {
     @State private var ears = Ears()
     @State private var reminding = false
     @State private var card: URL?
+    @State private var friend: UIImage?
 
     struct Mark: Identifiable { var id = UUID(); var minute: Int; var symbol: String }
 
@@ -33,6 +34,12 @@ struct WatchView: View {
             ZStack {
                 LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
                 MemojiStage().frame(height: 380).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 120)
+                if let friend {                                              // Claude's character, watching on the same sofa
+                    Image(uiImage: friend).resizable().scaledToFit().frame(height: 170)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)   // the side away from the buttons
+                        .padding(.bottom, 130).padding(.leading, 2)
+                        .transition(.scale.combined(with: .opacity))
+                }
                 VStack(spacing: 0) {
                     top(time.date)
                     Spacer()
@@ -46,6 +53,7 @@ struct WatchView: View {
         .preferredColorScheme(.dark)
         .onAppear { model.awake(true); if started == 0 { started = Date.now.timeIntervalSince1970 } }
         .onDisappear { ears.stop() }
+        .task { await friendFeels(.whatever) }
         .onChange(of: ears.loud) { if ears.loud { feel(feels.randomElement()!) } }
         .sheet(isPresented: $reminding) { NextEpisode(show: show, episode: episode + 1, at: $nextStamp) }
     }
@@ -103,7 +111,15 @@ struct WatchView: View {
         let minute = Int((Date.now.timeIntervalSince1970 - started) / 60)
         withAnimation(.snappy) { marks.append(Mark(minute: minute, symbol: one.symbol)) }
         if let name = one.sticker.name(in: model.reactions) { model.react(name) }
+        Task { try? await Task.sleep(for: .milliseconds(400)); await friendFeels(one.sticker) }
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    }
+
+    /// Claude reacts too, a moment after you.
+    private func friendFeels(_ sticker: Sticker) async {
+        guard let claude = model.claude, let name = sticker.name(in: model.reactions) ?? model.reactions.first,
+              let picture = await Faces.shared.move(name, of: claude.data) else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { friend = picture }
     }
 
     /// A card of the episode: how many times each feeling came, and no word about what happened.

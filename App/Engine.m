@@ -438,7 +438,7 @@
 - (NSData *)dress:(NSData *)memoji parts:(NSDictionary<NSNumber *, NSString *> *)parts colours:(NSDictionary<NSNumber *, NSArray<NSString *> *> *)colours {
   if (![self load]) return nil;
   @try {
-    id avatar = [self spare:memoji ?: _data];
+    id avatar = (memoji && memoji.length == 0) ? [self spare:nil] : [self spare:memoji ?: _data];    // empty: Apple's plain Memoji
     Class P = NSClassFromString(@"AVTPreset"), C = NSClassFromString(@"AVTColorPreset");
     if (!avatar || !P || !C) return nil;
     for (NSNumber *category in parts) {

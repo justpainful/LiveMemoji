@@ -58,7 +58,7 @@ struct Pages: View {
             model.start()
             pending()
             await arguments()
-            try? await Task.sleep(for: .seconds(8)); dressForNow()
+            try? await Task.sleep(for: .seconds(8)); dressForNow(); model.makeClaude()
         }
     }
 
