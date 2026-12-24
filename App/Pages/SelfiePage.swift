@@ -158,6 +158,9 @@ struct SelfieView: View {
         }
         .task {
             gather()
+            light.back = AvatarLook.backs[5]
+            seats[0] = Seat(who: people[0].id, move: moves.first ?? "")
+            seats[1] = Seat(who: (people.count > 1 ? people[1] : people[0]).id, move: moves.dropFirst().first ?? moves.first ?? "")
             #if DEBUG
             tryLook()
             #endif
@@ -167,6 +170,11 @@ struct SelfieView: View {
             #endif
         }
         .onChange(of: seats.map(\.key)) { Task { await load() } }
+        .onChange(of: model.faces) { was, now in
+            gather()
+            if now.count > was.count, let new = now.last { seats[at].who = new.id.uuidString }     // made from here: it takes the place that was picked
+            else { faces = [:]; Task { await load() } }                                            // changed: drawn again
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: shots)
     }
 
@@ -228,12 +236,19 @@ struct SelfieView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(seats[at].who == one.id ? .isSelected : [])
                     }
+                    Button { model.openEditor(.new) } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(.white).frame(width: 64, height: 64).background(Color.accentColor, in: .circle)
+                            Text("جديدة").font(.caption.weight(.semibold))
+                        }
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("شخصية جديدة")
                 }
                 .padding(.horizontal, 16)
             }
             .padding(.horizontal, -16)
             if people.count < 2 {
-                Text("عندك شخصية وحدة. سو ثانية من ميموجياتي، أو خل صديقك يرسل وجهه من الشلة").font(.footnote).foregroundStyle(.secondary)
+                Text("سو شخصية ثانية بالاسم اللي تبي، أو خل صديقك يرسل وجهه من الشلة").font(.footnote).foregroundStyle(.secondary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
@@ -305,17 +320,14 @@ struct SelfieView: View {
     private func gather() {
         var all: [Somebody] = []
         let mine = model.faces.filter { $0.id == model.current } + model.faces.filter { $0.id != model.current }
-        for (i, one) in mine.enumerated() {
-            all.append(Somebody(id: one.id.uuidString, name: i == 0 ? "أنا" : "شخصية \(i + 1)", recipe: one.data, picture: one.picture.flatMap(UIImage.init(data:))))
+        for one in mine {
+            all.append(Somebody(id: one.id.uuidString, name: model.title(one), recipe: one.data, picture: one.picture.flatMap(UIImage.init(data:))))
         }
         let plain = Shared.load(Pose.happy.file).flatMap(UIImage.init(data:))
         if all.isEmpty { for (i, one) in model.mine.enumerated() { all.append(Somebody(id: "own\(i)", name: i == 0 ? "أنا" : "شخصية \(i + 1)", recipe: one, picture: i == model.index ? plain : nil)) } }
         if all.isEmpty { all.append(Somebody(id: "sample", name: "وجه تجربة", recipe: nil, picture: plain)) }
         for one in store.friends { if let recipe = one.memoji { all.append(Somebody(id: one.id.uuidString, name: one.name, recipe: recipe, picture: UIImage(data: one.picture))) } }
         people = all
-        light.back = AvatarLook.backs[5]
-        seats[0] = Seat(who: all[0].id, move: moves.first ?? "")
-        seats[1] = Seat(who: (all.count > 1 ? all[1] : all[0]).id, move: moves.dropFirst().first ?? moves.first ?? "")
     }
 
     private func trade() {

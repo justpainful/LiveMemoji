@@ -32,7 +32,7 @@ struct FacePage: View {
                 ToolbarItem(placement: .topBarLeading) { Button("ودجت جديد", systemImage: "plus.square.on.square") { sheet = .maker } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("المزيد", systemImage: "ellipsis") {
-                        Button("ميموجياتي", systemImage: "person.2.crop.square.stack") { sheet = .faces }
+                        Button("شخصياتي", systemImage: "person.2.crop.square.stack") { sheet = .faces }
                         Button("سيلفي لاثنين", systemImage: "camera.fill") { sheet = .selfie }
                         Button("صورة افتار", systemImage: "person.crop.square") { sheet = .avatar }
                         Button("بانر وهيدر", systemImage: "rectangle.on.rectangle.angled") { sheet = .banner }
@@ -46,7 +46,7 @@ struct FacePage: View {
                     }
                 }
             }
-            .sheet(item: $sheet, onDismiss: { if model.wantsNew { model.wantsNew = false; model.openEditor(new: true) } }) { which in
+            .sheet(item: $sheet) { which in
                 switch which {
                 case .moves: MovesView()
                 case .widgets: WidgetsView()
@@ -60,20 +60,14 @@ struct FacePage: View {
                 }
             }
         }
-        .alert("محرر الميموجي ما فتح", isPresented: $model.editorFailed) {
-            Button("جرب مرة ثانية") { model.openEditor(new: model.editorNew) }
-            Button("التقرير") { sheet = .report }
-            Button("إغلاق", role: .cancel) {}
-        }
         .animation(.snappy, value: model.source)
         .task {
             #if DEBUG
             if CommandLine.arguments.contains("-newface") {      // the same way a tap on the button goes
-                sheet = .faces; try? await Task.sleep(for: .seconds(6)); model.wantsNew = true; sheet = nil
+                sheet = .faces; try? await Task.sleep(for: .seconds(6)); model.openEditor(.new)
             }
-            if CommandLine.arguments.contains("-newface-old") {      // how it was in 0.4
-                sheet = .faces; try? await Task.sleep(for: .seconds(6)); sheet = nil
-                try? await Task.sleep(for: .milliseconds(450)); model.openEditor(new: true, wait: false)
+            if CommandLine.arguments.contains("-rename") {
+                sheet = .faces; try? await Task.sleep(for: .seconds(6)); if let last = model.faces.last { model.askName(last.id) }
             }
             #endif
             if CommandLine.arguments.contains("-widgets") { sheet = .widgets }

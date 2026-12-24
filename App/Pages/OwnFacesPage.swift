@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// All of the owner's Memoji. The chosen one is the face of the app and of the widgets.
+/// Every character, each with its own name. One of them is the owner's face, in the app and the widgets.
 struct OwnFacesView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(Model.self) private var model
@@ -10,33 +10,35 @@ struct OwnFacesView: View {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                     ForEach(model.faces) { one in
-                        Button { model.use(one) } label: { cell(one) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(one.id == model.current ? "ميموجي مستخدم" : "ميموجي")
-                            .contextMenu {
-                                if one.id != model.current { Button("استخدمه", systemImage: "checkmark.circle") { model.use(one) } }
-                                if model.faces.count > 1 { Button("احذفه", systemImage: "trash", role: .destructive) { model.remove(one) } }
+                        Menu {
+                            Button("غير الاسم", systemImage: "character.cursor.ibeam") { model.askName(one.id) }
+                            Button("عدل الشكل", systemImage: "pencil") { model.openEditor(.one(one.id)) }
+                            if one.id != model.current {
+                                Button("خله وجهي", systemImage: "checkmark.circle") { model.use(one) }
+                                Button("احذفه", systemImage: "trash", role: .destructive) { model.remove(one) }
                             }
+                        } label: {
+                            VStack(spacing: 8) { cell(one); Text(model.title(one)).font(.headline).lineLimit(1) }.foregroundStyle(Color.primary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(model.title(one) + (one.id == model.current ? "، وجهك" : ""))
                     }
-                    Button { model.wantsNew = true; dismiss() } label: {      // the editor opens once this sheet is really gone
-                        RoundedRectangle(cornerRadius: 28).fill(Color.accentColor).aspectRatio(1, contentMode: .fit)
-                            .overlay {
-                                VStack(spacing: 8) {
-                                    Image(systemName: "plus").font(.largeTitle.weight(.semibold))
-                                    Text("ميموجي جديد").font(.headline)
-                                }
-                                .foregroundStyle(.white)
-                            }
+                    Button { model.openEditor(.new) } label: {
+                        VStack(spacing: 8) {
+                            RoundedRectangle(cornerRadius: 28).fill(Color.accentColor).aspectRatio(1, contentMode: .fit)
+                                .overlay { Image(systemName: "plus").font(.largeTitle.weight(.semibold)).foregroundStyle(.white) }
+                            Text("شخصية جديدة").font(.headline)
+                        }
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 20)
-                Text(Faces.shared.busy ? "أرسم وجهك للودجت، ثواني" : "اللي تختاره يطلع في التطبيق والودجت. اضغط مطول عشان تحذف.")
+                Text(Faces.shared.busy ? "أرسم وجهك للودجت، ثواني" : "وجهك هو اللي يطلع في التطبيق والودجت. والباقي كل واحد لحاله، سمه زي ما تبي.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
             }
             .animation(.snappy, value: model.current)
             .animation(.snappy, value: model.faces)
-            .navigationTitle("ميموجياتي")
+            .navigationTitle("شخصياتي")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إغلاق", systemImage: "xmark") { dismiss() } } }
         }
@@ -51,7 +53,7 @@ struct OwnFacesView: View {
             }
             .overlay { if one.id == model.current { RoundedRectangle(cornerRadius: 28).strokeBorder(Color.accentColor, lineWidth: 4) } }
             .overlay(alignment: .topLeading) {
-                if one.id == model.current { Image(systemName: "checkmark.circle.fill").font(.title2).symbolRenderingMode(.palette).foregroundStyle(.white, Color.accentColor).padding(12) }
+                if one.id == model.current { Text("وجهي").font(.caption.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 11).padding(.vertical, 6).background(Color.accentColor, in: .capsule).padding(12) }
             }
             .contentShape(.rect(cornerRadius: 28))
     }

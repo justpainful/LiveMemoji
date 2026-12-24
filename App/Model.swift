@@ -2,9 +2,10 @@ import SwiftUI
 import UserNotifications
 import WidgetKit
 
-/// One of the owner's Memoji, with a small picture for the list.
+/// One character: the owner, or anybody they made. It has its own name, and a small picture for the list.
 struct OwnFace: Codable, Identifiable, Equatable {
     var id = UUID()
+    var name: String?
     var data: Data
     var picture: Data?
 }
@@ -16,15 +17,13 @@ final class Model {
 
     var source: Source = .looking
     var mine: [Data] = []
-    /// Every Memoji made here, and the one in use.
+    /// Every character made here, and the one that is the owner's face in the app and the widgets.
     private(set) var faces: [OwnFace] = []
     private(set) var current: UUID?
     var index = 0
     var following = false
-    /// Set by the list of faces: a new one is made when the list has closed.
-    var wantsNew = false
-    var editorFailed = false
-    private(set) var editorNew = false
+    /// What the editor is open for: the owner's face, another character, or one of those that are there.
+    enum Edit { case mine, new, one(UUID) }
     private var editing = false
     var reactions: [String] = []
     var saving = UserDefaults.standard.bool(forKey: "saving") {
@@ -55,7 +54,7 @@ final class Model {
         guard engine.load() else { source = .broken; return }
         reactions = engine.reactions
         #if DEBUG
-        defer { if CommandLine.arguments.contains("-two"), let one = engine.recipe { faces = [OwnFace(data: one), OwnFace(data: one + Data([0]))]; current = faces[0].id; faces[1].picture = Shared.load(Pose.wink.file); picture() } }
+        defer { if CommandLine.arguments.contains("-two"), let one = engine.recipe { faces = [OwnFace(data: one), OwnFace(data: one + Data([0]))]; current = faces[0].id; faces[1].name = "نجم"; picture(); drawMissing() } }
         #endif
         faces = (try? JSONDecoder().decode([OwnFace].self, from: Data(contentsOf: shelf))) ?? []
         Faces.shared.finished = { [weak self] in self?.picture() }
@@ -63,6 +62,7 @@ final class Model {
             if let known = faces.first(where: { $0.data == saved }) { current = known.id } else { add(saved) }
             source = .made
             Faces.shared.refresh(for: saved)
+            drawMissing()
             return
         }
         source = engine.show(nil) ? .looking : .broken
@@ -87,14 +87,16 @@ final class Model {
         }
     }
 
-    /// Changes the one in use, or makes another next to it.
-    func openEditor(new: Bool = false, wait: Bool = true) {
+    /// Apple's editor, on top of whatever is open.
+    func openEditor(_ what: Edit = .mine) {
         Task {
-            // a page on its way out takes everything on top of it along
-            for _ in 0..<60 where wait && Self.closing { try? await Task.sleep(for: .milliseconds(50)) }
-            show(editorFor: new)
+            await Self.settled()
+            show(editorFor: what)
         }
     }
+
+    /// A page on its way out takes everything on top of it along, so wait until it is gone.
+    private static func settled() async { for _ in 0..<60 where closing { try? await Task.sleep(for: .milliseconds(50)) } }
 
     private static var root: UIViewController? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.rootViewController
@@ -106,21 +108,93 @@ final class Model {
         return false
     }
 
-    private func show(editorFor new: Bool) {
-        editorNew = new
-        editing = true
-        let now = new ? nil : try? Data(contentsOf: file)
-        guard let editor = engine.editor(for: now, done: { data in
-            Task { @MainActor in self.editing = false; if let data { self.keep(data, new: new) } }
-        }) else { editorFailed = true; return }
-        var top = Self.root
+    private static var top: UIViewController? {
+        var top = root
         while let next = top?.presentedViewController { top = next }
-        top?.present(editor, animated: true)
+        return top
+    }
+
+    private func show(editorFor what: Edit) {
+        editing = true
+        let now: Data? = switch what {
+        case .mine: try? Data(contentsOf: file)
+        case .new: nil
+        case .one(let id): faces.first { $0.id == id }?.data
+        }
+        guard let editor = engine.editor(for: now, done: { data in
+            Task { @MainActor in self.editing = false; if let data { self.made(data, what) } }
+        }) else { failed(what); return }
+        Self.top?.present(editor, animated: true)
         Task {
             try? await Task.sleep(for: .seconds(1.5))
             let there = editor.viewIfLoaded?.window != nil
             engine.note("editor on screen: \(there)")
-            if !there && editing { editorFailed = true }
+            if !there && editing { failed(what) }
+        }
+    }
+
+    private func failed(_ what: Edit) {
+        editing = false
+        let ask = UIAlertController(title: "محرر الميموجي ما فتح", message: "التقرير تلقاه في المزيد", preferredStyle: .alert)
+        ask.addAction(UIAlertAction(title: "جرب مرة ثانية", style: .default) { _ in self.openEditor(what) })
+        ask.addAction(UIAlertAction(title: "إغلاق", style: .cancel))
+        Self.top?.present(ask, animated: true)
+    }
+
+    /// A new character stands by itself: the owner's face stays the way it is.
+    private func made(_ data: Data, _ what: Edit) {
+        switch what {
+        case .mine: keep(data)
+        case .one(let id) where id == current: keep(data)
+        case .one(let id):
+            guard let i = faces.firstIndex(where: { $0.id == id }), engine.accepts(data) else { return }
+            faces[i].data = data; faces[i].picture = nil
+            store(); drawMissing()
+        case .new:
+            if faces.isEmpty { keep(data, new: true); return }
+            guard engine.accepts(data) else { return }
+            let one = OwnFace(data: data)
+            faces.append(one)
+            store(); drawMissing()
+            askName(one.id)
+        }
+    }
+
+    func title(_ one: OwnFace) -> String {
+        if let name = one.name, !name.isEmpty { return name }
+        return one.id == current ? "أنا" : "شخصية \((faces.firstIndex { $0.id == one.id } ?? 0) + 1)"
+    }
+
+    func askName(_ id: UUID) {
+        Task {
+            await Self.settled()
+            let ask = UIAlertController(title: "وش اسم الشخصية؟", message: nil, preferredStyle: .alert)
+            ask.addTextField { field in
+                field.placeholder = "الاسم"
+                field.text = self.faces.first { $0.id == id }?.name
+                field.clearButtonMode = .whileEditing
+            }
+            ask.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
+            ask.addAction(UIAlertAction(title: "تم", style: .default) { [weak ask] _ in
+                guard let i = self.faces.firstIndex(where: { $0.id == id }) else { return }
+                let typed = (ask?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                self.faces[i].name = typed.isEmpty ? nil : typed
+                self.store()
+            })
+            Self.top?.present(ask, animated: true)
+        }
+    }
+
+    /// The pictures of the characters that are not in use. The one in use is drawn with the other faces.
+    private func drawMissing() {
+        let name = Pose.happy.moves.first(where: reactions.contains) ?? reactions.first ?? ""
+        for one in faces where one.picture == nil && one.id != current {
+            Task {
+                guard let picture = await Faces.shared.move(name, of: one.data)?.pngData(),
+                      let i = faces.firstIndex(where: { $0.id == one.id && $0.data == one.data }) else { return }
+                faces[i].picture = picture
+                store()
+            }
         }
     }
 
