@@ -6,8 +6,9 @@ struct FacePage: View {
     @Environment(Store.self) private var store
     @State private var sheet: Sheet?
     @State private var watching = false
+    @State private var panel = false
 
-    enum Sheet: Identifiable { case moves, widgets, report, maker, faces, avatar, banner, selfie, model; var id: Self { self } }
+    enum Sheet: Identifiable { case moves, widgets, report, maker, faces, avatar, banner, selfie, model, stickers, wallpaper, mood, study, group, film, talk; var id: Self { self } }
 
     var body: some View {
         @Bindable var model = model
@@ -31,6 +32,7 @@ struct FacePage: View {
             .navigationTitle("وجهي")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("ودجت جديد", systemImage: "plus.square.on.square") { sheet = .maker } }
+                ToolbarItem(placement: .topBarLeading) { Button("قل له", systemImage: "sparkles") { panel = true }.symbolEffect(.bounce, value: panel) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("المزيد", systemImage: "ellipsis") {
                         Button("يتابع معي", systemImage: "sofa.fill") { watching = true }
@@ -59,12 +61,21 @@ struct FacePage: View {
                 case .banner: BannerView()
                 case .selfie: SelfieView()
                 case .model: ModelView()
+                case .stickers: StickersView()
+                case .wallpaper: WallpaperView()
+                case .mood: MoodPage()
+                case .study: StudyView()
+                case .group: GroupPhotoView()
+                case .film: MonthFilmView()
+                case .talk: TalkView()
                 }
             }
         }
         .animation(.snappy, value: model.source)
         .fullScreenCover(isPresented: $watching) { WatchView() }
+        .overlay { if panel { SayPanel(pick: run, close: { panel = false }) } }
         .task {
+            if CommandLine.arguments.contains("-panel") { try? await Task.sleep(for: .seconds(4)); panel = true }
             if CommandLine.arguments.contains("-watch") { try? await Task.sleep(for: .seconds(4)); watching = true }
             #if DEBUG
             if CommandLine.arguments.contains("-newface") {      // the same way a tap on the button goes
@@ -82,6 +93,23 @@ struct FacePage: View {
             if CommandLine.arguments.contains("-selfie") { try? await Task.sleep(for: .seconds(3)); sheet = .selfie }
             if CommandLine.arguments.contains("-model") { sheet = .model }
             if CommandLine.arguments.contains("-moves") { try? await Task.sleep(for: .seconds(4)); sheet = .moves }
+        }
+    }
+
+    /// What each button in the panel opens.
+    private func run(_ one: SayPanel.Action) {
+        switch one {
+        case .outfit: sheet = .faces
+        case .wallpaper: sheet = .wallpaper
+        case .morningSticker: sheet = .stickers
+        case .mood: sheet = .mood
+        case .study: sheet = .study
+        case .group: sheet = .group
+        case .dayFilm: sheet = .film
+        case .voice: sheet = .talk
+        case .watch, .remind: watching = true
+        case .surprise: if let any = model.reactions.randomElement() { model.react(any) }
+        case .sleep: if let name = model.reactions.first(where: { $0.contains("sleep") || $0.contains("yawn") }) { model.react(name) }
         }
     }
 
