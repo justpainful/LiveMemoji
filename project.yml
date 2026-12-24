@@ -28,8 +28,8 @@ targets:
         CFBundleDisplayName: Alike
         CFBundleDevelopmentRegion: ar
         CFBundleLocalizations: [ar]
-        CFBundleShortVersionString: "0.5"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "9"
         UILaunchScreen: { UIColorName: Launch }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
@@ -64,8 +64,8 @@ targets:
         CFBundleDisplayName: Alike
         CFBundleDevelopmentRegion: ar
         CFBundleLocalizations: [ar]
-        CFBundleShortVersionString: "0.5"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "9"
         NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
   HomeScreenTests:
     type: bundle.ui-testing
