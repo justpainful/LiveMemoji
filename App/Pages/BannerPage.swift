@@ -44,6 +44,8 @@ struct Cut {
     let gap: CGFloat
     /// How much of the side the person fills from left to right.
     let wide: CGFloat
+    /// How far the head is from the middle, of the side: an arm to the left leaves the head on the right.
+    let head: CGFloat
 
     init(_ image: UIImage) {
         self.image = image
@@ -59,6 +61,10 @@ struct Cut {
         gap = CGFloat(n - 1 - last) / CGFloat(n)
         let columns = (0..<n).filter { x in (0..<n).contains { a[$0 * n + x] > 100 } }
         wide = columns.isEmpty ? 1 : CGFloat(columns.last! - columns.first! + 1) / CGFloat(n)
+        let first = (0..<n).first { filled($0) > 0 } ?? 0, crown = first..<min(n, first + n / 4)
+        var sum = 0, many = 0
+        for y in crown { for x in 0..<n where a[y * n + x] > 100 { sum += x; many += 1 } }
+        head = many == 0 ? 0 : CGFloat(sum) / CGFloat(many) / CGFloat(n) - 0.5
         guard bust else { soft = image; return }
         let format = UIGraphicsImageRendererFormat()
         format.scale = image.scale

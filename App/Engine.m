@@ -428,12 +428,14 @@
 #pragma mark Stills
 
 /// A second copy of the Memoji, so the one on screen is left alone.
-- (id)spare {
-  if (_data) return SEND(id, id, NSError **)((id)NSClassFromString(@"AVTAvatar"), NSSelectorFromString(@"avatarWithDataRepresentation:error:"), _data, NULL);
+- (id)spare:(NSData *)data {
+  if (data) return SEND(id, id, NSError **)((id)NSClassFromString(@"AVTAvatar"), NSSelectorFromString(@"avatarWithDataRepresentation:error:"), data, NULL);
   return SEND(id)((id)NSClassFromString(@"AVTMemoji"), NSSelectorFromString(@"neutralMemoji"));
 }
 
-- (void)still:(NSString *)name side:(double)side done:(void (^)(UIImage *))done {
+- (void)still:(NSString *)name side:(double)side done:(void (^)(UIImage *))done { [self still:name of:_data side:side done:done]; }
+
+- (void)still:(NSString *)name of:(NSData *)memoji side:(double)side done:(void (^)(UIImage *))done {
   NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
   __block BOOL answered = NO;
   void (^answer)(id) = ^(id image) {
@@ -456,7 +458,9 @@
     Class generator = NSClassFromString(@"AVTStickerGenerator");
     SEL make = NSSelectorFromString(@"stickerImageWithConfiguration:completionHandler:");
     if (config && _route == 0 && [generator instancesRespondToSelector:make]) {
-      id g = SEND(id, id)([generator alloc], NSSelectorFromString(@"initWithAvatar:"), [self spare]);
+      id copy = [self spare:memoji];
+      if (!copy) { answer(nil); return; }
+      id g = SEND(id, id)([generator alloc], NSSelectorFromString(@"initWithAvatar:"), copy);
       [_keep addObject:g];
       if (_keep.count > 3) [_keep removeObjectAtIndex:0];
       SEL large = NSSelectorFromString(@"stickerImageWithConfiguration:options:completionHandler:");
@@ -468,6 +472,7 @@
       } else SEND(void, id, id)(g, make, config, ^(id image) { answer(image); });
       return;
     }
+    if (memoji != _data && ![memoji isEqual:_data]) { answer(nil); return; }     // only the one on screen can be made the other way
     SEL snap = NSSelectorFromString(@"snapshotWithSize:");                      // whatever is on screen now
     answer([_view respondsToSelector:snap] ? SEND(id, CGSize)(_view, snap, CGSizeMake(400, 400)) : nil);
   } @catch (NSException *e) { [self note:[@"still: " stringByAppendingString:e.description]]; answer(nil); }

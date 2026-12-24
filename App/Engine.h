@@ -41,6 +41,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// One picture of the Memoji on screen, cut to its edges, making the reaction with this name.
 /// Nil when the engine cannot make it. Answers on the main queue.
 - (void)still:(NSString *)name side:(double)side done:(void (^)(UIImage *_Nullable picture))done NS_SWIFT_NAME(still(_:side:done:));
+/// The same of another Memoji, which does not have to be on screen.
+- (void)still:(NSString *)name of:(nullable NSData *)memoji side:(double)side done:(void (^)(UIImage *_Nullable picture))done NS_SWIFT_NAME(still(_:of:side:done:));
 /// Apple's own Memoji editor, saving into this app only.
 - (nullable UIViewController *)editorFor:(nullable NSData *)memoji done:(void (^)(NSData *_Nullable made))done;
 @end

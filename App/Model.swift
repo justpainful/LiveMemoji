@@ -188,6 +188,7 @@ final class Faces {
     /// Told when the pictures belong to the Memoji in use.
     var finished: (() -> Void)?
     private var moves: [String: UIImage] = [:]
+    private var others: [String: UIImage] = [:]
     private var work: Task<Void, Never>?
     private var tail: Task<UIImage?, Never>?
     private var mark = ""
@@ -198,10 +199,14 @@ final class Faces {
         return url
     }()
 
+    private static func mark(of memoji: Data?) -> String {
+        let sum = (memoji ?? Data()).reduce(UInt64(5381)) { ($0 &* 33) &+ UInt64($1) }
+        return "2-\(memoji?.count ?? 0)-\(sum)"
+    }
+
     /// Draws the plain faces again only when the Memoji changed.
     func refresh(for memoji: Data?) {
-        let sum = (memoji ?? Data()).reduce(UInt64(5381)) { ($0 &* 33) &+ UInt64($1) }
-        let new = "2-\(memoji?.count ?? 0)-\(sum)"
+        let new = Self.mark(of: memoji)
         if new != mark { moves = [:] }
         mark = new
         let told = Shared.load("face-mark").map { String(decoding: $0, as: UTF8.self) }
@@ -243,16 +248,36 @@ final class Faces {
     /// The same reaction at full quality, for a picture to keep. Not stored.
     func big(_ name: String, side: Double = 2048) async -> UIImage? { await draw(name, side: side) }
 
-    /// One at a time: each is a full drawing of the face.
-    private func draw(_ name: String, as pose: Pose? = nil, side: Double = 480) async -> UIImage? {
+    /// The same two for a Memoji that may not be the one in use: another of the owner's, or a friend's.
+    func move(_ name: String, of memoji: Data?) async -> UIImage? {
+        let whose = Self.mark(of: memoji)
+        if whose == mark { return await move(name) }
+        let key = "\(whose)-\(name)"
+        if let one = others[key] { return one }
+        let file = Self.folder.appending(path: key + ".png")
+        if let one = UIImage(contentsOfFile: file.path) { others[key] = one; return one }
+        guard let one = await draw(name, whose: .some(memoji)) else { return nil }
+        others[key] = one
+        try? one.pngData()?.write(to: file)
+        return one
+    }
+    func big(_ name: String, of memoji: Data?, side: Double = 2048) async -> UIImage? {
+        Self.mark(of: memoji) == mark ? await draw(name, side: side) : await draw(name, side: side, whose: .some(memoji))
+    }
+
+    /// One at a time: each is a full drawing of the face. `whose` is left out for the one in use.
+    private func draw(_ name: String, as pose: Pose? = nil, side: Double = 480, whose: Data?? = .none) async -> UIImage? {
         let before = tail
         let mine = Task { () -> UIImage? in
             _ = await before?.value
             if Task.isCancelled { return nil }
             #if targetEnvironment(simulator)
-            if let stand = Self.standIn(pose?.rawValue ?? name, side) { return stand }
+            if let stand = Self.standIn(pose?.rawValue ?? name, side, other: whose != nil) { return stand }
             #endif
-            return await withCheckedContinuation { go in Engine.shared.still(name, side: side) { go.resume(returning: $0) } }
+            return await withCheckedContinuation { go in
+                if case .some(let memoji) = whose { Engine.shared.still(name, of: memoji, side: side) { go.resume(returning: $0) } }
+                else { Engine.shared.still(name, side: side) { go.resume(returning: $0) } }
+            }
         }
         tail = mine
         return await mine.value
@@ -260,15 +285,15 @@ final class Faces {
 
     #if targetEnvironment(simulator)
     /// The simulator draws only the eyes, so the pages are looked at with an emoji in place of the face.
-    private static func standIn(_ name: String, _ side: Double) -> UIImage? {
+    private static func standIn(_ name: String, _ side: Double, other: Bool = false) -> UIImage? {
         guard CommandLine.arguments.contains("-standin") else { return nil }
         let known: [String: UInt32] = ["calm": 0x1F642, "happy": 0x1F604, "tired": 0x1F62A, "angry": 0x1F620, "sleepy": 0x1F634, "wink": 0x1F609, "focus": 0x1F9D0, "wow": 0x1F62E]
-        let text = String(UnicodeScalar(known[name] ?? 0x1F60E)!) as NSString
+        let text = String(UnicodeScalar(other ? 0x1F920 : known[name] ?? 0x1F60E)!) as NSString
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
             if CommandLine.arguments.contains("-chest"), name.count % 2 == 0 {
-                UIColor(red: 0.27, green: 0.35, blue: 0.43, alpha: 1).setFill()
+                (other ? UIColor(red: 0.62, green: 0.30, blue: 0.28, alpha: 1) : UIColor(red: 0.27, green: 0.35, blue: 0.43, alpha: 1)).setFill()
                 UIBezierPath(roundedRect: CGRect(x: side * 0.16, y: side * 0.62, width: side * 0.68, height: side * 0.6), cornerRadius: side * 0.2).fill()
                 text.draw(at: CGPoint(x: side * 0.16, y: -side * 0.03), withAttributes: [.font: UIFont.systemFont(ofSize: side * 0.6)])
                 return
