@@ -49,6 +49,9 @@ final class Model {
         engine.saving = saving
         guard engine.load() else { source = .broken; return }
         reactions = engine.reactions
+        #if DEBUG
+        defer { if CommandLine.arguments.contains("-two"), let one = engine.recipe { faces = [OwnFace(data: one), OwnFace(data: one + Data([0]))]; current = faces[0].id; faces[1].picture = Shared.load(Pose.wink.file); picture() } }
+        #endif
         faces = (try? JSONDecoder().decode([OwnFace].self, from: Data(contentsOf: shelf))) ?? []
         Faces.shared.finished = { [weak self] in self?.picture() }
         if let saved = try? Data(contentsOf: file), engine.show(saved) {

@@ -158,7 +158,16 @@ struct AvatarView: View {
             }
             .alert(said ?? "", isPresented: .init(get: { said != nil }, set: { if !$0 { said = nil } })) { Button("تم") {} }
         }
-        .task { if move.isEmpty { move = Pose.happy.moves.first(where: model.reactions.contains) ?? model.reactions.first ?? "" }; await draw() }
+        .task {
+            #if DEBUG
+            tryLook()
+            #endif
+            if move.isEmpty { move = Pose.happy.moves.first(where: model.reactions.contains) ?? model.reactions.first ?? "" }
+            await draw()
+            #if DEBUG
+            if CommandLine.arguments.contains("-try-look") { keepTry() }
+            #endif
+        }
         .onChange(of: move) { Task { await draw() } }
         .onChange(of: chosen) { Task { await take() } }
     }
@@ -268,6 +277,24 @@ struct AvatarView: View {
     private func slider(_ title: String, _ symbol: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
         HStack(spacing: 12) { Label(title, systemImage: symbol).frame(width: 112, alignment: .leading); Slider(value: value, in: range).accessibilityLabel(title) }
     }
+
+    #if DEBUG
+    /// The simulator run looks at several of them, and at the full size file.
+    private func tryLook() {
+        guard let i = CommandLine.arguments.firstIndex(of: "-try-look"), let n = Int(CommandLine.arguments[i + 1]) else { return }
+        look.light = AvatarLook.Light(rawValue: n % 5) ?? .plain
+        look.back = AvatarLook.backs[[0, 0, 5, 11, 8, 11, 7][n]]
+        look.angle = n % 2 == 0 ? 0.1 : 0.85
+        look.power = 0.8
+        if n == 6 { look.clear = true; look.turn = -10 }
+    }
+    private func keepTry() {
+        let art = ImageRenderer(content: AvatarArt(look: look, face: face, photo: photo, side: Self.side / 2))
+        art.scale = 2
+        let n = CommandLine.arguments[CommandLine.arguments.firstIndex(of: "-try-look")! + 1]
+        try? art.uiImage?.pngData()?.write(to: URL.documentsDirectory.appending(path: "try-\(n).png"))
+    }
+    #endif
 
     // MARK: Work
 
