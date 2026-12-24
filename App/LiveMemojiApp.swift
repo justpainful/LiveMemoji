@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct LiveMemojiApp: App {
-    init() { logCrashes() }
+    init() { logCrashes(); Answers.shared.listen() }
 
     var body: some Scene {
         WindowGroup {
@@ -10,7 +10,7 @@ struct LiveMemojiApp: App {
                 if CommandLine.arguments.contains("-try") { TryView().ignoresSafeArea() }
                 else if CommandLine.arguments.contains("-introsheet") { IntroSheet() }
                 else if CommandLine.arguments.contains("-introonly") { Text("Alike").font(.largeTitle).modifier(Intro()) }
-                else { HomeView().modifier(Intro()) }
+                else { Pages().modifier(Intro()) }
             }
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "ar"))
@@ -18,84 +18,71 @@ struct LiveMemojiApp: App {
     }
 }
 
-/// What the app knows about the Memoji on screen.
-@MainActor @Observable
-final class Model {
-    enum Source { case looking, own, made, sample, broken, stopped }
+enum Page: Hashable { case face, day, mood, friends }
 
-    var source: Source = .looking
-    var mine: [Data] = []
-    var index = 0
-    var following = false
-    var reactions: [String] = []
+struct Pages: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var model = Model()
+    @State private var store = Store()
+    @State private var page = Page.face
 
-    private let file = URL.documentsDirectory.appending(path: "memoji.data")
-    private let engine = Engine.shared
-
-    var line: String {
-        switch source {
-        case .looking: "أدور ميموجيك"
-        case .own: "هذا ميموجيك من جوالك"
-        case .made: "ميموجيك"
-        case .sample: "هذا وجه تجربة، سو وجهك من الزر تحت"
-        case .stopped: "وقف التطبيق وهو يرسم المرة اللي راحت. افتح التقرير من المزيد وأرسله"
-        case .broken: "المحرك ما اشتغل على هذا النظام"
+    var body: some View {
+        TabView(selection: $page) {
+            Tab("وجهي", systemImage: "face.smiling", value: Page.face) { FacePage() }
+            Tab("يومي", systemImage: "calendar", value: Page.day) { DayPage() }
+            Tab("مزاجي", systemImage: "chart.bar.xaxis", value: Page.mood) { MoodPage() }
+            Tab("الشلة", systemImage: "person.2.fill", value: Page.friends) { FriendsPage() }
         }
-    }
-
-    /// Draws again after a stop, when asked to.
-    func retry() { UserDefaults.standard.set(false, forKey: "drawing"); start() }
-
-    func start() {
-        if UserDefaults.standard.bool(forKey: "drawing") { source = .stopped; return }
-        guard engine.load() else { source = .broken; return }
-        reactions = engine.reactions
-        if let saved = try? Data(contentsOf: file), engine.show(saved) {
-            source = .made
-            return
+        .environment(model)
+        .environment(store)
+        .onOpenURL { store.open($0) }
+        .onChange(of: page) { model.awake(page == .face) }
+        .onChange(of: phase) {
+            if phase == .active { store.reread() }
+            model.awake(phase == .active && page == .face)
         }
-        source = engine.show(nil) ? .looking : .broken
-        engine.readOwn { found in
-            Task { @MainActor in
-                self.mine = found
-                if let first = found.first, self.engine.show(first) { self.source = .own }
-                else if self.source == .looking { self.source = .sample }
+        .onReceive(NotificationCenter.default.publisher(for: .init("mood"))) { _ in store.reread() }
+        .alert(store.arrived?.week == nil ? "وجه جديد للشلة" : "جدول جديد", isPresented: .init(get: { store.arrived != nil }, set: { if !$0 { store.arrived = nil } }), presenting: store.arrived) { parcel in
+            Button(parcel.week == nil ? "أضفه" : "ركبه") {
+                store.accept(parcel)
+                page = parcel.week == nil ? .friends : .day
             }
+            Button("إلغاء", role: .cancel) {}
+        } message: { parcel in
+            Text(parcel.week == nil ? "أضيف \(parcel.name ?? "صديق") لشلتك؟" : store.life.week.isEmpty ? "أحطه في صفحة يومي والودجت؟" : "بيحل محل جدولك الحالي واختباراته")
+        }
+        .alert("ما قدرت أفتح الملف", isPresented: $store.badFile) { Button("تم") {} } message: { Text("لازم يكون ملف من Alike") }
+        .task {
+            demo()
+            model.start()
+            await arguments()
         }
     }
 
-    func next() {
-        guard mine.count > 1 else { return }
-        index = (index + 1) % mine.count
-        if engine.show(mine[index]) { source = .own }
-    }
-
-    func fromCard() {
-        engine.readFromMyCard { data in
-            Task { @MainActor in if let data { self.keep(data) } }
+    /// Test starts, used by the simulator run.
+    private func arguments() async {
+        let said = CommandLine.arguments
+        if let i = said.firstIndex(of: "-page"), i + 1 < said.count { page = [.face, .day, .mood, .friends][Int(said[i + 1]) ?? 0] }
+        if said.contains("-editor") { model.openEditor() }
+        if said.contains("-react"), let first = model.reactions.first {
+            try? await Task.sleep(for: .seconds(12))
+            Engine.shared.react(first)
         }
     }
 
-    func openEditor() {
-        let current = try? Data(contentsOf: file)
-        guard let editor = engine.editor(for: current, done: { data in
-            Task { @MainActor in if let data { self.keep(data) } }
-        }) else { return }
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        var top = scene?.keyWindow?.rootViewController
-        while let next = top?.presentedViewController { top = next }
-        top?.present(editor, animated: true)
-    }
-
-    func toggleFollow() {
-        following.toggle()
-        engine.followFace(following)
-    }
-
-    private func keep(_ data: Data) {
-        guard engine.show(data) else { return }
-        try? data.write(to: file, options: .atomic)
-        source = .made
+    /// A made-up week, so the pages and widgets can be looked at.
+    private func demo() {
+        guard CommandLine.arguments.contains("-demo") else { return }
+        var life = Life()
+        let subjects = ["العلوم", "الرياضيات", "التاريخ", "الفن", "الإنجليزي", "الرياضة"]
+        for day in 1...7 { life.week.days["\(day)"] = subjects.indices.map { subjects[($0 + day) % subjects.count] } }
+        let soon = Day.calendar.date(byAdding: .day, value: 1, to: .now)!
+        life.exams = [Exam(subject: "التاريخ", note: "الفصل الثاني", day: Day.key(soon))]
+        let today = Day.calendar.component(.day, from: .now)
+        for back in 1..<max(today, 2) {
+            if let day = Day.calendar.date(byAdding: .day, value: -back, to: .now), back % 6 != 0 { life.moods[Day.key(day)] = Mood(rawValue: [0, 1, 1, 2, 0, 3, 1][back % 7]) }
+        }
+        store.life = life
     }
 }
 
@@ -110,6 +97,12 @@ struct MemojiStage: UIViewRepresentable {
         return box
     }
     func updateUIView(_ box: UIView, context: Context) {}
+}
+
+/// A kept picture of the Memoji that changes when the Memoji does.
+struct Face: View {
+    var pose: Pose
+    var body: some View { FaceImage(name: pose.file).id(Faces.shared.version) }
 }
 
 /// The engine tests, run in the simulator with `-try <number>`.

@@ -1,0 +1,321 @@
+import SwiftUI
+import UserNotifications
+import WidgetKit
+
+/// What the app knows about the Memoji on screen.
+@MainActor @Observable
+final class Model {
+    enum Source { case looking, own, made, sample, broken, stopped }
+
+    var source: Source = .looking
+    var mine: [Data] = []
+    var index = 0
+    var following = false
+    var reactions: [String] = []
+    var saving = UserDefaults.standard.bool(forKey: "saving") {
+        didSet { UserDefaults.standard.set(saving, forKey: "saving"); engine.saving = saving }
+    }
+
+    private let file = URL.documentsDirectory.appending(path: "memoji.data")
+    private let engine = Engine.shared
+
+    var works: Bool { source != .broken && source != .stopped }
+    var problem: String? {
+        switch source {
+        case .looking: "أدور ميموجيك"
+        case .sample: "هذا وجه تجربة، سو وجهك من الزر تحت"
+        case .stopped: "وقف التطبيق وهو يرسم. جرب مرة ثانية من المزيد"
+        case .broken: "المحرك ما اشتغل على هذا النظام"
+        case .own, .made: nil
+        }
+    }
+
+    /// Draws again after a stop, when asked to.
+    func retry() { UserDefaults.standard.set(false, forKey: "drawing"); start() }
+
+    func start() {
+        if UserDefaults.standard.bool(forKey: "drawing") { source = .stopped; return }
+        engine.saving = saving
+        guard engine.load() else { source = .broken; return }
+        reactions = engine.reactions
+        if let saved = try? Data(contentsOf: file), engine.show(saved) {
+            source = .made
+            Faces.shared.refresh(for: saved)
+            return
+        }
+        source = engine.show(nil) ? .looking : .broken
+        engine.readOwn { found in
+            Task { @MainActor in
+                self.mine = found
+                if let first = found.first, self.engine.show(first) { self.source = .own; Faces.shared.refresh(for: first) }
+                else if self.source == .looking { self.source = .sample; Faces.shared.refresh(for: nil) }
+            }
+        }
+    }
+
+    func next() {
+        guard mine.count > 1 else { return }
+        index = (index + 1) % mine.count
+        if engine.show(mine[index]) { source = .own; Faces.shared.refresh(for: mine[index]) }
+    }
+
+    func fromCard() {
+        engine.readFromMyCard { data in
+            Task { @MainActor in if let data { self.keep(data) } }
+        }
+    }
+
+    func openEditor() {
+        let current = try? Data(contentsOf: file)
+        guard let editor = engine.editor(for: current, done: { data in
+            Task { @MainActor in if let data { self.keep(data) } }
+        }) else { return }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        var top = scene?.keyWindow?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        top?.present(editor, animated: true)
+    }
+
+    func toggleFollow() {
+        following.toggle()
+        engine.followFace(following)
+    }
+
+    /// The other pages and the background draw nothing.
+    func awake(_ on: Bool) {
+        engine.setAwake(on)
+        if !on { following = false }
+    }
+
+    func react(_ name: String) { if following { toggleFollow() }; engine.react(name) }
+
+    private func keep(_ data: Data) {
+        guard engine.show(data) else { return }
+        try? data.write(to: file, options: .atomic)
+        source = .made
+        Faces.shared.refresh(for: data)
+    }
+}
+
+/// Pictures of the Memoji, made once for each face and kept for the widgets and the pages.
+@MainActor @Observable
+final class Faces {
+    static let shared = Faces()
+    private(set) var version = 0
+    private(set) var busy = false
+    private var moves: [String: UIImage] = [:]
+    private var work: Task<Void, Never>?
+    private var tail: Task<UIImage?, Never>?
+    private var mark = ""
+
+    private static let folder: URL = {
+        let url = URL.cachesDirectory.appending(path: "moves")
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
+
+    /// Draws the plain faces again only when the Memoji changed.
+    func refresh(for memoji: Data?) {
+        let sum = (memoji ?? Data()).reduce(UInt64(5381)) { ($0 &* 33) &+ UInt64($1) }
+        let new = "1-\(memoji?.count ?? 0)-\(sum)"
+        if new != mark { moves = [:] }
+        mark = new
+        let told = Shared.load("face-mark").map { String(decoding: $0, as: UTF8.self) }
+        guard told != new || Shared.load(Pose.calm.file) == nil else { return }
+        work?.cancel()
+        work = Task {
+            busy = true
+            defer { busy = false }
+            try? await Task.sleep(for: .seconds(3.5))                                   // after the opening, and after the live face has settled
+            var made = 0
+            for pose in Pose.allCases {
+                if Task.isCancelled { return }
+                if let data = await draw(pose.rawValue)?.pngData() { Shared.save(data, as: pose.file); made += 1 }
+                version += 1
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            if Task.isCancelled { return }
+            if let look = Life.read()?.look, !look.isEmpty, let data = await draw(look)?.pngData() { Shared.save(data, as: "face-picked") }
+            if made > 0 { Shared.save(Data(new.utf8), as: "face-mark") }
+            version += 1
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    /// A picture of one of Apple's own reactions, for the picker.
+    func move(_ name: String) async -> UIImage? {
+        if let one = moves[name] { return one }
+        let file = Self.folder.appending(path: "\(mark)-\(name).png")
+        if let one = UIImage(contentsOfFile: file.path) { moves[name] = one; return one }
+        guard let one = await draw(name) else { return nil }
+        moves[name] = one
+        try? one.pngData()?.write(to: file)
+        return one
+    }
+
+    /// One at a time: each is a full drawing of the face.
+    private func draw(_ name: String) async -> UIImage? {
+        let before = tail
+        let mine = Task { () -> UIImage? in
+            _ = await before?.value
+            if Task.isCancelled { return nil }
+            #if targetEnvironment(simulator)
+            if let stand = Self.standIn(name) { return stand }
+            #endif
+            return await withCheckedContinuation { go in Engine.shared.still(name) { go.resume(returning: $0) } }
+        }
+        tail = mine
+        return await mine.value
+    }
+
+    #if targetEnvironment(simulator)
+    /// The simulator draws only the eyes, so the pages are looked at with an emoji in place of the face.
+    private static func standIn(_ name: String) -> UIImage? {
+        guard CommandLine.arguments.contains("-standin") else { return nil }
+        let known: [String: UInt32] = ["calm": 0x1F642, "happy": 0x1F604, "tired": 0x1F62A, "angry": 0x1F620, "sleepy": 0x1F634, "wink": 0x1F609, "focus": 0x1F9D0, "wow": 0x1F62E]
+        let text = String(UnicodeScalar(known[name] ?? 0x1F60E)!) as NSString
+        return UIGraphicsImageRenderer(size: CGSize(width: 480, height: 480)).image { _ in
+            text.draw(at: CGPoint(x: 4, y: -28), withAttributes: [.font: UIFont.systemFont(ofSize: 420)])
+        }
+    }
+    #endif
+}
+
+// MARK: The owner's own things
+
+struct Friend: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var picture: Data
+    var mood: Mood?
+    var day: String
+}
+
+/// What an .alike file can hold: somebody's face, or a timetable.
+struct Parcel: Codable {
+    var name: String?
+    var picture: Data?
+    var mood: Mood?
+    var week: Week?
+    var exams: [Exam]?
+    var bed: Int?
+}
+
+@MainActor @Observable
+final class Store {
+    var life: Life { didSet { if life != oldValue { save() } } }
+    var friends: [Friend] { didSet { if let raw = try? JSONEncoder().encode(friends) { try? raw.write(to: Self.friendsFile, options: .atomic) } } }
+    var arrived: Parcel?
+    var badFile = false
+
+    private static var friendsFile: URL { URL.documentsDirectory.appending(path: "friends.json") }
+
+    init() {
+        life = Life.read() ?? Life()
+        friends = (try? JSONDecoder().decode([Friend].self, from: Data(contentsOf: Self.friendsFile))) ?? []
+    }
+
+    /// The mood may have been set from a widget or a notification meanwhile.
+    func reread() { if let now = Life.read(), now != life { life = now } }
+
+    private func save() {
+        life.write()
+        WidgetCenter.shared.reloadAllTimelines()
+        Reminders.plan(life)
+    }
+
+    func set(_ mood: Mood?, on date: Date = .now) { life.moods[Day.key(date)] = mood }
+
+    func open(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let raw = try? Data(contentsOf: url), raw.count < 5_000_000, let parcel = try? JSONDecoder().decode(Parcel.self, from: raw),
+              parcel.week != nil || parcel.picture.flatMap(UIImage.init(data:)) != nil else { badFile = true; return }
+        arrived = parcel
+    }
+
+    func accept(_ parcel: Parcel) {
+        if let week = parcel.week {
+            var next = life
+            next.week = week
+            if let exams = parcel.exams { next.exams = exams }
+            if let bed = parcel.bed { next.bed = bed }
+            life = next
+        } else if let picture = parcel.picture {
+            let name = parcel.name ?? "صديق"
+            let friend = Friend(name: name, picture: picture, mood: parcel.mood, day: Day.key(.now))
+            if let i = friends.firstIndex(where: { $0.name == name }) { friends[i] = friend } else { friends.append(friend) }
+        }
+    }
+
+    /// The file sent to a friend: a picture of the face, the name and today's mood. Nothing else leaves the phone.
+    func card() -> URL? {
+        let mood = life.moods[Day.key(.now)]
+        guard let picture = Shared.load((mood?.pose ?? .happy).file) ?? Shared.load(Pose.calm.file) else { return nil }
+        let parcel = Parcel(name: life.name.isEmpty ? nil : life.name, picture: picture, mood: mood)
+        let url = URL.temporaryDirectory.appending(path: (life.name.isEmpty ? "وجهي" : life.name.replacingOccurrences(of: "/", with: " ")) + ".alike")
+        guard let raw = try? JSONEncoder().encode(parcel), (try? raw.write(to: url, options: .atomic)) != nil else { return nil }
+        return url
+    }
+}
+
+// MARK: Reminders
+
+enum Reminders {
+    /// Every night's mood question, and the evening before each exam.
+    static func plan(_ life: Life) {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        guard life.nightly else { return }
+        let ask = UNMutableNotificationContent()
+        ask.title = "كيف مزاجك اليوم؟"
+        ask.body = "اضغط مطول واختر"
+        ask.categoryIdentifier = "mood"
+        ask.sound = .default
+        if let url = picture() { ask.attachments = [url] }
+        center.add(UNNotificationRequest(identifier: "mood", content: ask, trigger: UNCalendarNotificationTrigger(
+            dateMatching: DateComponents(hour: life.nightlyAt / 60, minute: life.nightlyAt % 60), repeats: true)))
+        for exam in life.exams.filter({ $0.day > Day.key(.now) }).sorted(by: { $0.day < $1.day }).prefix(20) {
+            guard let eve = Day.calendar.date(byAdding: .day, value: -1, to: Day.date(exam.day)) else { continue }
+            var when = Day.calendar.dateComponents([.year, .month, .day], from: eve)
+            when.hour = 18
+            let note = UNMutableNotificationContent()
+            note.title = "بكرا اختبار \(exam.subject)"
+            note.body = exam.note.isEmpty ? "راجع بدري ونم بدري" : exam.note
+            note.sound = .default
+            center.add(UNNotificationRequest(identifier: exam.id.uuidString, content: note, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+        }
+    }
+
+    static func allow() async -> Bool {
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+    }
+
+    private static func picture() -> UNNotificationAttachment? {
+        guard let data = Shared.load(Pose.wink.file) else { return nil }
+        let url = URL.temporaryDirectory.appending(path: "ask-\(UUID().uuidString).png")        // iOS moves the file away, so a new one each time
+        guard (try? data.write(to: url)) != nil else { return nil }
+        return try? UNNotificationAttachment(identifier: "face", url: url)
+    }
+}
+
+/// Answers to the nightly question come here, also when the app is closed.
+final class Answers: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = Answers()
+    func listen() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([UNNotificationCategory(identifier: "mood", actions: Mood.allCases.map {
+            UNNotificationAction(identifier: "\($0.rawValue)", title: $0.name)
+        }, intentIdentifiers: [])])
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let mood = Int(response.actionIdentifier).flatMap(Mood.init(rawValue:)) else { return }
+        var life = Life.read() ?? Life()
+        life.moods[Day.key(response.notification.date)] = mood
+        life.write()
+        WidgetCenter.shared.reloadAllTimelines()
+        await MainActor.run { NotificationCenter.default.post(name: .init("mood"), object: nil) }
+    }
+}

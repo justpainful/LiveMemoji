@@ -31,6 +31,11 @@ jobs:
             || { grep -E "error:" out/phone.log | sort -u | head -40; tail -20 out/phone.log; exit 1; }
           mkdir -p build/ipa/Payload
           cp -R build/phone/Build/Products/Release-iphoneos/LiveMemoji.app build/ipa/Payload/
+          # a plain signature that carries the rights the app asks for, so the sideloading tool can see and renew them
+          A=build/ipa/Payload/LiveMemoji.app
+          codesign -f -s - --entitlements Shared/Alike.entitlements $A/PlugIns/AlikeWidgets.appex
+          codesign -f -s - --entitlements Shared/Alike.entitlements $A
+          codesign -d --entitlements - $A/PlugIns/AlikeWidgets.appex 2>&1 | tail -12
           (cd build/ipa && zip -qry ../../out/LiveMemoji-unsigned.ipa Payload)
           ls -la out
       - uses: actions/upload-artifact@v4
@@ -47,7 +52,7 @@ jobs:
         # started by hand: one kind only
         image: ${{ fromJSON(github.event_name == 'push' && '["macos-26","macos-15","xcode-27"]' || '["macos-15"]') }}
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | grep -v Candidate | sort -V | tail -1)" && xcodebuild -version
@@ -66,26 +71,34 @@ jobs:
           APP=com.justpainful.LiveMemoji
           shot() { xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
           report() { cat "$(xcrun simctl get_app_container "$UDID" $APP data)/Documents/report.txt" > "out/$1.txt" || true; }
-          xcrun simctl spawn "$UDID" defaults delete $APP 2>/dev/null || true
-          xcrun simctl launch "$UDID" $APP -react || true; sleep 11; shot home; sleep 3; shot react; sleep 5; shot rest; report home
-          grep -v "^  [+-]" out/home.txt || true
-          xcrun simctl terminate "$UDID" $APP || true
-          xcrun simctl spawn "$UDID" defaults delete $APP 2>/dev/null || true
-          xcrun simctl launch "$UDID" $APP -editor || true; sleep 14; shot editor; report editor
-          xcrun simctl terminate "$UDID" $APP || true
-          film() { xcrun simctl io "$UDID" recordVideo --codec=h264 --force "out/$1.mp4" 2> out/rec.log & F=$!; for i in $(seq 1 40); do grep -q "Recording started" out/rec.log && break; sleep 1; done; sleep 2; }
-          stop() { kill -INT $F; wait $F || true; }
-          xcrun simctl launch "$UDID" $APP -introsheet || true; sleep 8; shot sheet; xcrun simctl terminate "$UDID" $APP || true
-          film open; xcrun simctl launch "$UDID" $APP -introonly || true; sleep 9; stop
-          film again; xcrun simctl launch "$UDID" com.apple.Preferences || true; sleep 5; xcrun simctl launch "$UDID" $APP || true; sleep 8; stop
-          xcrun simctl terminate "$UDID" $APP || true
-          for n in 1 3 5 6; do
-            xcrun simctl launch "$UDID" $APP -try $n || true; sleep 9; shot try$n; report try$n
-            cp "$(xcrun simctl get_app_container "$UDID" $APP data)/Documents/picture.png" out/picture$n.png 2>/dev/null || true
-            rm -f "$(xcrun simctl get_app_container "$UDID" $APP data)"/Documents/*
-            xcrun simctl terminate "$UDID" $APP 2>/dev/null || true
+          run() { xcrun simctl terminate "$UDID" $APP 2>/dev/null || true; xcrun simctl launch "$UDID" $APP "$@" || true; }
+          load() { ps -Ao pcpu,comm | grep "LiveMemoji.app/LiveMemoji" | sort -rn | head -1 | awk '{print $1}'; }
+          xcrun simctl ui "$UDID" appearance dark
+          # the real engine: its report, the pictures it makes, and how much it works with power saving off and on
+          run -demo; sleep 26; shot engine; report engine; (for i in 1 2 3 4 5; do load; sleep 1; done) > out/load-full.txt
+          G=$(xcrun simctl get_app_container "$UDID" $APP groups | head -1 | cut -f2); ls -la "$G" || true
+          mkdir -p out/faces; cp "$G"/face-*[a-z] out/faces/ 2>/dev/null || true
+          run -demo -saving 1; sleep 24; (for i in 1 2 3 4 5 6 7 8; do load; sleep 1; done) > out/load-saving.txt
+          run -demo -moves; sleep 25; shot moves-real
+          # the pages, with an emoji standing in for the face
+          rm -f "$G"/face-* || true
+          run -demo -standin -page 0; sleep 16; shot face
+          for m in dark light; do
+            xcrun simctl ui "$UDID" appearance $m
+            for n in 0 1 2 3; do run -demo -standin -page $n; sleep 8; shot page$n-$m; done
           done
-          cp ~/Library/Logs/DiagnosticReports/LiveMemoji* out/ 2>/dev/null || true
+          xcrun simctl ui "$UDID" appearance dark
+          run -demo -standin -widgets; sleep 8; shot gallery
+          run -demo -standin -page 1 -week; sleep 8; shot week
+          run -standin -page 1; sleep 6; shot kept
+          report last
+          # the widgets on the real Home Screen
+          xcodebuild build-for-testing -project LiveMemoji.xcodeproj -scheme HomeScreen -configuration Debug -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES -derivedDataPath build/sim > out/uitest-build.log 2>&1 || grep "error:" out/uitest-build.log | sort -u | head
+          xcodebuild test-without-building -project LiveMemoji.xcodeproj -scheme HomeScreen -destination "id=$UDID" -derivedDataPath build/sim -resultBundlePath out/home.xcresult > out/uitest.log 2>&1 || tail -40 out/uitest.log
+          (cd out && xcrun xcresulttool export attachments --path home.xcresult --output-path home) || true
+          rm -rf out/home.xcresult; xcrun simctl io "$UDID" screenshot out/home-end.png || true
+          G=$(xcrun simctl get_app_container "$UDID" $APP groups | head -1 | cut -f2); ls -la "$G" || true
+          cp ~/Library/Logs/DiagnosticReports/{LiveMemoji,AlikeWidgets}* out/ 2>/dev/null || true
           tail -n 40 out/*.txt | grep -v "^  [+-]" | cut -c1-200 | head -300
       - uses: actions/upload-artifact@v4
         if: always()

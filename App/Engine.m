@@ -57,7 +57,12 @@
   CADisplayLink *_link;
   BOOL _busy, _following;
   NSUInteger _turn;
-  double _start, _nextBlink;
+  double _clock, _last, _until, _nextBlink;      // idle time only runs while drawing
+  BOOL _asleep;
+  NSTimer *_nap;
+  NSData *_data;
+  NSUInteger _route;                              // which way of making stills works here
+  NSMutableArray *_keep;
   OwnStore *_store;
   void (^_editorDone)(NSData *);
 }
@@ -74,6 +79,14 @@
   _log = [NSMutableString string];
   _names = [NSMutableArray array];
   _configs = [NSMutableDictionary dictionary];
+  _keep = [NSMutableArray array];
+  NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
+  _route = [kept integerForKey:@"still.route"];
+  if ([kept boolForKey:@"still.busy"]) {          // the app stopped while making one: go on with the next way
+    _route++;
+    [kept setInteger:_route forKey:@"still.route"];
+    [kept setBool:NO forKey:@"still.busy"];
+  }
   NSURL *docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
   _before = [NSString stringWithContentsOfURL:[docs URLByAppendingPathComponent:@"report.txt"] encoding:NSUTF8StringEncoding error:nil];
   UIDevice *d = UIDevice.currentDevice;
@@ -137,7 +150,10 @@
         if (c) { _configs[n] = c; [_names addObject:n]; }
       }
     }
-    [self note:[NSString stringWithFormat:@"%lu reactions", (unsigned long)_names.count]];
+    [self note:[NSString stringWithFormat:@"%lu reactions: %@", (unsigned long)_names.count, [_names componentsJoinedByString:@" "]]];
+    [self note:[NSString stringWithFormat:@"frame rate %d, playing %d, paused %d, stills by way %lu", [_view respondsToSelector:NSSelectorFromString(@"setPreferredFramesPerSecond:")],
+                [_view respondsToSelector:NSSelectorFromString(@"setPlaying:")], [_view respondsToSelector:NSSelectorFromString(@"setPaused:")], (unsigned long)_route]];
+    [self rate];
     _ready = YES;
   } @catch (NSException *e) { [self note:[@"load: " stringByAppendingString:e.description]]; }
   return _ready;
@@ -223,6 +239,7 @@
       [kept setBool:NO forKey:@"drawing"];
     });
     _avatar = avatar;
+    _data = memoji;
     SEND(void, id)(_view, NSSelectorFromString(@"setAvatar:"), avatar);
     [self note:[NSString stringWithFormat:@"showing %@ (%@)", NSStringFromClass([avatar class]), memoji ? @"own" : @"neutral"]];
     [self startIdle];
@@ -230,20 +247,74 @@
   } @catch (NSException *e) { [self note:[@"show: " stringByAppendingString:e.description]]; return NO; }
 }
 
-- (void)startIdle {
-  _busy = NO;
-  if (_link) return;
-  _start = CACurrentMediaTime();
-  _nextBlink = _start + 2;
-  _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(idle:)];
-  [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+/// Drawing every frame costs battery, so the view only does it while something moves.
+- (void)draw:(BOOL)on {
+  if ([_view respondsToSelector:@selector(setRendersContinuously:)]) SEND(void, BOOL)(_view, @selector(setRendersContinuously:), on);
 }
 
-/// Breathing, glancing around and blinking while nothing else is going on.
+- (void)startIdle {
+  _busy = NO;
+  if (!_link) {
+    _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(idle:)];
+    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    [self rate];
+  }
+  [self stir];
+}
+
+- (void)rate {
+  float fps = _saving ? 30 : 60;
+  _link.preferredFrameRateRange = CAFrameRateRangeMake(fps - 10, fps, fps);
+  SEL set = NSSelectorFromString(@"setPreferredFramesPerSecond:");
+  if ([_view respondsToSelector:set]) SEND(void, NSInteger)(_view, set, (NSInteger)fps);
+}
+
+- (void)setSaving:(BOOL)on {
+  _saving = on;
+  _until = 0;
+  [self rate];
+  if (!_busy && !_following) [self stir];
+}
+
+- (void)stir { [self moveFor:_saving ? 12 : 1e9]; }
+
+- (void)moveFor:(double)seconds {
+  [_nap invalidate]; _nap = nil;
+  if (_asleep || !_link) return;
+  double now = CACurrentMediaTime();
+  _until = MAX(_until, now + seconds);
+  if (_nextBlink < now) _nextBlink = now + 0.15;
+  _last = 0;
+  _link.paused = NO;
+  [self draw:YES];
+}
+
+- (void)setAwake:(BOOL)on {
+  if (_asleep == !on) return;
+  _asleep = !on;
+  if (on) { [self stir]; return; }
+  if (_following) [self followFace:NO];
+  [_nap invalidate]; _nap = nil;
+  _until = 0;
+  _link.paused = YES;
+  [self draw:NO];
+}
+
+/// Breathing, glancing around and blinking while nothing else is going on. When saving power it calms down if left alone: then only a blink and a small glance now and then.
 - (void)idle:(CADisplayLink *)link {
   if (_busy || _following || !_avatar) return;
   @try {
-    double now = link.timestamp, t = now - _start;
+    double now = link.timestamp;
+    if (now > _until) {
+      link.paused = YES;
+      [self draw:NO];
+      __weak Engine *weak = self;
+      _nap = [NSTimer scheduledTimerWithTimeInterval:3 + arc4random_uniform(300) / 100.0 repeats:NO block:^(NSTimer *x) { [weak moveFor:0.9]; }];
+      return;
+    }
+    if (_last > 0) _clock += MIN(now - _last, 0.1);
+    _last = now;
+    double t = _clock;
     double b = (now - _nextBlink) / 0.18, blink = b < 0 ? 0 : b < 1 ? sin(b * M_PI) : 0;
     if (b >= 1) _nextBlink = now + 2.2 + arc4random_uniform(300) / 100.0;
     double look = sin(t * 0.45) * sin(t * 0.17), smile = 0.35 + 0.2 * sin(t * 0.3);
@@ -283,6 +354,9 @@
   if (!config || _following || ![self can:_view do:NSStringFromSelector(go)]) return;
   NSUInteger turn = ++_turn;
   _busy = YES;
+  [_nap invalidate]; _nap = nil;
+  _until = MAX(_until, CACurrentMediaTime() + 6);
+  [self draw:YES];
   @try {
     SEND(void, id, double, id)(_view, go, config, 0.35, ^{});
     [self note:[@"reaction " stringByAppendingString:name]];
@@ -306,11 +380,122 @@
 - (void)followFace:(BOOL)on {
   if (![self can:_view do:@"setEnableFaceTracking:"]) return;
   _following = on;
+  if (on) { [_nap invalidate]; _nap = nil; [self draw:YES]; }
   @try {
     SEND(void, BOOL)(_view, NSSelectorFromString(@"setEnableFaceTracking:"), on);
     [self note:on ? @"following the face" : @"stopped following"];
   } @catch (NSException *e) { _following = NO; [self note:[@"face: " stringByAppendingString:e.description]]; }
   if (!on) [self rest:++_turn];
+}
+
+#pragma mark Stills
+
+/// Plain faces for the widgets: blend shapes, then how the head turns (up and down, side to side, tilt).
+static NSDictionary *poses(void) {
+  return @{
+    @"calm" : @[ @{ @"mouthSmile" : @0.5, @"browInnerUp" : @0.15 }, @0, @0.1, @0 ],
+    @"happy" : @[ @{ @"mouthSmile" : @1, @"jawOpen" : @0.4, @"cheekSquint" : @0.6, @"browInnerUp" : @0.4 }, @-0.05, @0, @-0.08 ],
+    @"tired" : @[ @{ @"eyeBlink" : @0.55, @"mouthFrown" : @0.45, @"browInnerUp" : @0.8 }, @0.12, @0.1, @0.14 ],
+    @"angry" : @[ @{ @"browDown" : @1, @"mouthFrown" : @0.7, @"noseSneer" : @0.7, @"eyeSquint" : @0.5 }, @0.08, @0, @0 ],
+    @"sleepy" : @[ @{ @"eyeBlink" : @1, @"jawOpen" : @0.12, @"mouthSmile" : @0.2 }, @0.12, @0, @0.25 ],
+    @"wink" : @[ @{ @"eyeBlink_L" : @1, @"cheekSquint_L" : @0.8, @"mouthSmile" : @0.9 }, @0, @-0.12, @-0.12 ],
+    @"focus" : @[ @{ @"browDown" : @0.55, @"eyeSquint" : @0.35, @"mouthPress" : @0.4, @"mouthSmile" : @0.25 }, @0.05, @0.18, @0 ],
+    @"wow" : @[ @{ @"eyeWide" : @1, @"browInnerUp" : @1, @"browOuterUp" : @1, @"jawOpen" : @0.55, @"mouthFunnel" : @0.4 }, @-0.06, @0, @0 ],
+  };
+}
+
+- (id)poseNamed:(NSString *)name {
+  NSArray *how = poses()[name];
+  id pose = [SEND(id)((id)NSClassFromString(@"AVTAvatarPose"), NSSelectorFromString(@"neutralPose")) copy];
+  SEL set = NSSelectorFromString(@"setWeight:forBlendShapeNamed:"), turn = NSSelectorFromString(@"setNeckOrientation:");
+  if (!how || ![pose respondsToSelector:set] || ![pose respondsToSelector:turn]) return nil;
+  NSSet *single = [NSSet setWithArray:@[ @"jawOpen", @"mouthFunnel", @"browInnerUp" ]];
+  [how[0] enumerateKeysAndObjectsUsingBlock:^(NSString *k, NSNumber *v, BOOL *stop) {
+    NSArray *both = [single containsObject:k] || [k containsString:@"_"] ? @[ k ] : @[ [k stringByAppendingString:@"_L"], [k stringByAppendingString:@"_R"] ];
+    for (NSString *one in both) SEND(void, double, id)(pose, set, v.doubleValue, one);
+  }];
+  simd_quatf q = simd_mul(simd_quaternion([how[2] floatValue], simd_make_float3(0, 1, 0)),
+                          simd_mul(simd_quaternion([how[1] floatValue], simd_make_float3(1, 0, 0)), simd_quaternion([how[3] floatValue], simd_make_float3(0, 0, 1))));
+  SEND(void, simd_quatf)(pose, turn, q);
+  return pose;
+}
+
+/// A second copy of the Memoji, so the one on screen is left alone.
+- (id)spare {
+  if (_data) return SEND(id, id, NSError **)((id)NSClassFromString(@"AVTAvatar"), NSSelectorFromString(@"avatarWithDataRepresentation:error:"), _data, NULL);
+  return SEND(id)((id)NSClassFromString(@"AVTMemoji"), NSSelectorFromString(@"neutralMemoji"));
+}
+
+- (void)still:(NSString *)name done:(void (^)(UIImage *))done {
+  NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
+  __block BOOL answered = NO;
+  void (^answer)(id) = ^(id image) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (answered) return;
+      answered = YES;
+      [kept setBool:NO forKey:@"still.busy"];
+      id one = [image isKindOfClass:NSArray.class] ? [image firstObject] : image;
+      if (one && CFGetTypeID((__bridge CFTypeRef)one) == CGImageGetTypeID()) one = [UIImage imageWithCGImage:(__bridge CGImageRef)one];
+      UIImage *cut = [one isKindOfClass:UIImage.class] ? [self trim:one] : nil;
+      if (!cut) [self note:[@"no still of " stringByAppendingString:name]];
+      done(cut);
+    });
+  };
+  if (!_avatar) { answer(nil); return; }
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ answer(nil); });
+  [kept setBool:YES forKey:@"still.busy"]; [kept synchronize];
+  @try {
+    id config = _configs[name], pose = config ? nil : [self poseNamed:name];
+    Class generator = NSClassFromString(@"AVTStickerGenerator");
+    SEL make = NSSelectorFromString(@"stickerImageWithConfiguration:completionHandler:");
+    if (!config && !pose) { answer(nil); return; }
+    if (!config && _route == 0) {
+      id builder = [NSClassFromString(@"AVTSnapshotBuilder") new], avatar = [self spare];
+      SEND(void, id)(avatar, NSSelectorFromString(@"setPose:"), pose);
+      SEND(void, id)(builder, NSSelectorFromString(@"setAvatar:"), avatar);
+      answer(SEND(id, CGSize, double, id)(builder, NSSelectorFromString(@"imageWithSize:scale:options:"), CGSizeMake(400, 400), 2, nil));
+      return;
+    }
+    if (!config && _route == 1) {
+      SEL own = NSSelectorFromString(@"initWithName:pose:props:shaders:camera:options:");
+      Class c = NSClassFromString(@"AVTStickerConfiguration");
+      if ([c instancesRespondToSelector:own]) config = SEND(id, id, id, id, id, id, id)([c alloc], own, name, pose, nil, nil, nil, nil);
+    }
+    if (config && _route < 2 && [generator instancesRespondToSelector:make]) {
+      id g = SEND(id, id)([generator alloc], NSSelectorFromString(@"initWithAvatar:"), [self spare]);
+      [_keep addObject:g];
+      if (_keep.count > 3) [_keep removeObjectAtIndex:0];
+      SEND(void, id, id)(g, make, config, ^(id image) { answer(image); });
+      return;
+    }
+    SEL snap = NSSelectorFromString(@"snapshotWithSize:");                      // whatever is on screen now
+    answer([_view respondsToSelector:snap] ? SEND(id, CGSize)(_view, snap, CGSizeMake(400, 400)) : nil);
+  } @catch (NSException *e) { [self note:[@"still: " stringByAppendingString:e.description]]; answer(nil); }
+}
+
+/// Cuts the empty edges off and centres what is left in a square.
+- (UIImage *)trim:(UIImage *)image {
+  CGImageRef cg = image.CGImage;
+  if (!cg) return nil;
+  size_t w = CGImageGetWidth(cg), h = CGImageGetHeight(cg);
+  NSMutableData *bits = [NSMutableData dataWithLength:w * h];
+  CGContextRef c = CGBitmapContextCreate(bits.mutableBytes, w, h, 8, w, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
+  if (!c) return nil;
+  CGContextDrawImage(c, CGRectMake(0, 0, w, h), cg);
+  CGContextRelease(c);
+  const uint8_t *p = bits.bytes;
+  size_t x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) if (p[y * w + x] > 12) { x0 = MIN(x0, x); x1 = MAX(x1, x); y0 = MIN(y0, y); y1 = MAX(y1, y); }
+  if (x1 <= x0 || y1 <= y0) return nil;
+  CGImageRef part = CGImageCreateWithImageInRect(cg, CGRectMake(x0, y0, x1 - x0 + 1, y1 - y0 + 1));
+  double pw = x1 - x0 + 1, ph = y1 - y0 + 1, side = 480, k = side / MAX(pw, ph);
+  UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat new];
+  f.scale = 1; f.opaque = NO;
+  UIImage *out = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side) format:f] imageWithActions:^(UIGraphicsImageRendererContext *x) {
+    [[UIImage imageWithCGImage:part] drawInRect:CGRectMake((side - pw * k) / 2, (side - ph * k) / 2, pw * k, ph * k)];
+  }];
+  CGImageRelease(part);
+  return out;
 }
 
 #pragma mark Editor
