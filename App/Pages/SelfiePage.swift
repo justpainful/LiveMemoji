@@ -6,6 +6,9 @@ struct Somebody: Identifiable, Equatable {
     var name: String
     var recipe: Data?
     var picture: UIImage?
+    /// The character this is an outfit of, and what the outfit is called.
+    var group = ""
+    var look = ""
 }
 
 struct SelfieShape: Identifiable, Equatable {
@@ -159,8 +162,9 @@ struct SelfieView: View {
         .task {
             gather()
             light.back = AvatarLook.backs[5]
-            seats[0] = Seat(who: people[0].id, move: moves.first ?? "")
-            seats[1] = Seat(who: (people.count > 1 ? people[1] : people[0]).id, move: moves.dropFirst().first ?? moves.first ?? "")
+            let me = people.first { $0.id == model.current?.uuidString } ?? people[0]
+            seats[0] = Seat(who: me.id, move: moves.first ?? "")
+            seats[1] = Seat(who: (people.first { $0.group != me.group } ?? me).id, move: moves.dropFirst().first ?? moves.first ?? "")
             #if DEBUG
             tryLook()
             #endif
@@ -224,17 +228,8 @@ struct SelfieView: View {
             HStack(spacing: 10) { chip(0, "اللي يصور"); chip(1, "اللي معه") }.environment(\.layoutDirection, .leftToRight)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(people) { one in
-                        Button { seats[at].who = one.id } label: {
-                            VStack(spacing: 6) {
-                                Group { if let picture = one.picture { Image(uiImage: picture).resizable().scaledToFit().padding(7) } else { Image(systemName: "face.smiling").font(.title) } }
-                                    .frame(width: 64, height: 64).background(Color.sky, in: .circle)
-                                    .overlay { if seats[at].who == one.id { Circle().strokeBorder(Color.accentColor, lineWidth: 3) } }
-                                Text(one.name).font(.caption.weight(.semibold)).lineLimit(1).frame(maxWidth: 74)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(seats[at].who == one.id ? .isSelected : [])
+                    ForEach(people.filter { $0.group == $0.id }) { one in
+                        round(one, one.name, picked: somebody(at)?.group == one.id)
                     }
                     Button { model.openEditor(.new) } label: {
                         VStack(spacing: 6) {
@@ -247,6 +242,13 @@ struct SelfieView: View {
                 .padding(.horizontal, 16)
             }
             .padding(.horizontal, -16)
+            let looks = people.filter { $0.group == somebody(at)?.group }
+            if looks.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) { ForEach(looks) { one in round(one, one.look, picked: seats[at].who == one.id) } }.padding(.horizontal, 16)
+                }
+                .padding(.horizontal, -16)
+            }
             if people.count < 2 {
                 Text("سو شخصية ثانية بالاسم اللي تبي، أو خل صديقك يرسل وجهه من الشلة").font(.footnote).foregroundStyle(.secondary)
             }
@@ -266,6 +268,19 @@ struct SelfieView: View {
             .frame(height: 84).padding(.horizontal, -16)
             .id(seats[at].who)
         }
+    }
+
+    private func round(_ one: Somebody, _ title: String, picked: Bool) -> some View {
+        Button { seats[at].who = one.id } label: {
+            VStack(spacing: 6) {
+                Group { if let picture = one.picture { Image(uiImage: picture).resizable().scaledToFit().padding(7) } else { Image(systemName: "face.smiling").font(.title) } }
+                    .frame(width: 64, height: 64).background(Color.sky, in: .circle)
+                    .overlay { if picked { Circle().strokeBorder(Color.accentColor, lineWidth: 3) } }
+                Text(title).font(.caption.weight(.semibold)).lineLimit(1).frame(maxWidth: 74)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
     private func chip(_ i: Int, _ title: String) -> some View {
@@ -319,14 +334,16 @@ struct SelfieView: View {
     /// The owner's own first, with the one in use at the front, then the friends who sent a living face.
     private func gather() {
         var all: [Somebody] = []
-        let mine = model.faces.filter { $0.id == model.current } + model.faces.filter { $0.id != model.current }
-        for one in mine {
-            all.append(Somebody(id: one.id.uuidString, name: model.title(one), recipe: one.data, picture: one.picture.flatMap(UIImage.init(data:))))
+        for whole in model.characters {
+            for one in model.looks(of: whole.id) {
+                all.append(Somebody(id: one.id.uuidString, name: model.title(whole), recipe: one.data, picture: one.picture.flatMap(UIImage.init(data:)), group: whole.id.uuidString, look: model.lookTitle(one)))
+            }
         }
         let plain = Shared.load(Pose.happy.file).flatMap(UIImage.init(data:))
         if all.isEmpty { for (i, one) in model.mine.enumerated() { all.append(Somebody(id: "own\(i)", name: i == 0 ? "أنا" : "شخصية \(i + 1)", recipe: one, picture: i == model.index ? plain : nil)) } }
         if all.isEmpty { all.append(Somebody(id: "sample", name: "وجه تجربة", recipe: nil, picture: plain)) }
         for one in store.friends { if let recipe = one.memoji { all.append(Somebody(id: one.id.uuidString, name: one.name, recipe: recipe, picture: UIImage(data: one.picture))) } }
+        for i in all.indices where all[i].group.isEmpty { all[i].group = all[i].id }
         people = all
     }
 

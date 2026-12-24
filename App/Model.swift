@@ -6,7 +6,10 @@ import WidgetKit
 struct OwnFace: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String?
+    /// Set for an outfit: the character it belongs to. The character itself is the first outfit.
+    var parent: UUID?
     var data: Data
+    var root: UUID { parent ?? id }
     var picture: Data?
 }
 
@@ -23,7 +26,8 @@ final class Model {
     var index = 0
     var following = false
     /// What the editor is open for: the owner's face, another character, or one of those that are there.
-    enum Edit { case mine, new, one(UUID) }
+    /// An outfit starts from the character as it is.
+    enum Edit { case mine, new, one(UUID), look(of: UUID) }
     private var editing = false
     var reactions: [String] = []
     var saving = UserDefaults.standard.bool(forKey: "saving") {
@@ -54,12 +58,13 @@ final class Model {
         guard engine.load() else { source = .broken; return }
         reactions = engine.reactions
         #if DEBUG
-        defer { if CommandLine.arguments.contains("-two"), let one = engine.recipe { faces = [OwnFace(data: one), OwnFace(data: one + Data([0]))]; current = faces[0].id; faces[1].name = "نجم"; picture(); drawMissing() } }
+        defer { if CommandLine.arguments.contains("-two"), let one = engine.recipe { faces = [OwnFace(data: one), OwnFace(data: one + Data([0]))]; current = faces[0].id; faces[1].name = "نجم"; faces += [OwnFace(name: "شتوي", parent: faces[0].id, data: one + Data([0, 0])), OwnFace(name: "رسمي", parent: faces[0].id, data: one + Data([0, 0, 0]))]; picture(); drawMissing() } }
         #endif
         faces = (try? JSONDecoder().decode([OwnFace].self, from: Data(contentsOf: shelf))) ?? []
         Faces.shared.finished = { [weak self] in self?.picture() }
         if let saved = try? Data(contentsOf: file), engine.show(saved) {
-            if let known = faces.first(where: { $0.data == saved }) { current = known.id } else { add(saved) }
+            let told = UserDefaults.standard.string(forKey: "face.current").flatMap(UUID.init(uuidString:))      // copies look the same
+            if let known = faces.first(where: { $0.id == told && $0.data == saved }) ?? faces.first(where: { $0.data == saved }) { current = known.id } else { add(saved) }
             source = .made
             Faces.shared.refresh(for: saved)
             drawMissing()
@@ -119,7 +124,7 @@ final class Model {
         let now: Data? = switch what {
         case .mine: try? Data(contentsOf: file)
         case .new: nil
-        case .one(let id): faces.first { $0.id == id }?.data
+        case .one(let id), .look(let id): faces.first { $0.id == id }?.data
         }
         guard let editor = engine.editor(for: now, done: { data in
             Task { @MainActor in self.editing = false; if let data { self.made(data, what) } }
@@ -153,24 +158,50 @@ final class Model {
         case .new:
             if faces.isEmpty { keep(data, new: true); return }
             guard engine.accepts(data) else { return }
-            let one = OwnFace(data: data)
-            faces.append(one)
-            store(); drawMissing()
-            askName(one.id)
+            append(OwnFace(data: data))
+        case .look(let id):
+            guard let from = faces.first(where: { $0.id == id }), engine.accepts(data) else { return }
+            append(OwnFace(parent: from.root, data: data))
         }
     }
 
+    private func append(_ one: OwnFace) {
+        faces.append(one)
+        store(); drawMissing()
+        askName(one.id)
+    }
+
+    /// Another character that starts the same and goes its own way.
+    func copy(_ one: OwnFace) { append(OwnFace(name: "نسخة من \(title(one))", data: one.data, picture: one.picture)) }
+
+    /// The characters without their outfits, the owner's own first.
+    var characters: [OwnFace] {
+        let mine = root(current)
+        return faces.filter { $0.parent == nil && $0.id == mine } + faces.filter { $0.parent == nil && $0.id != mine }
+    }
+    func looks(of root: UUID) -> [OwnFace] { faces.filter { $0.id == root } + faces.filter { $0.parent == root } }
+    private func root(_ id: UUID?) -> UUID? { faces.first { $0.id == id }?.root }
+    /// Whether the owner's face is this character, in any outfit.
+    func isMine(_ one: OwnFace) -> Bool { one.root == root(current) }
+
     func title(_ one: OwnFace) -> String {
+        guard let whole = faces.first(where: { $0.id == one.root }) else { return "" }
+        if let name = whole.name, !name.isEmpty { return name }
+        return isMine(one) ? "أنا" : "شخصية \((faces.filter { $0.parent == nil }.firstIndex { $0.id == whole.id } ?? 0) + 1)"
+    }
+    func lookTitle(_ one: OwnFace) -> String {
+        guard let parent = one.parent else { return "الأساسية" }
         if let name = one.name, !name.isEmpty { return name }
-        return one.id == current ? "أنا" : "شخصية \((faces.firstIndex { $0.id == one.id } ?? 0) + 1)"
+        return "إطلالة \((looks(of: parent).firstIndex { $0.id == one.id } ?? 0) + 1)"
     }
 
     func askName(_ id: UUID) {
         Task {
             await Self.settled()
-            let ask = UIAlertController(title: "وش اسم الشخصية؟", message: nil, preferredStyle: .alert)
+            let outfit = faces.first { $0.id == id }?.parent != nil
+            let ask = UIAlertController(title: outfit ? "وش اسم الإطلالة؟" : "وش اسم الشخصية؟", message: nil, preferredStyle: .alert)
             ask.addTextField { field in
-                field.placeholder = "الاسم"
+                field.placeholder = outfit ? "شتوي، صيفي، رسمي" : "الاسم"
                 field.text = self.faces.first { $0.id == id }?.name
                 field.clearButtonMode = .whileEditing
             }
@@ -213,8 +244,8 @@ final class Model {
 
     private func keep(_ data: Data, new: Bool = false) {
         guard engine.show(data) else { return }
-        if let same = faces.first(where: { $0.data == data }) { current = same.id }
-        else if !new, let i = faces.firstIndex(where: { $0.id == current }) { faces[i].data = data; faces[i].picture = nil }
+        if !new, let i = faces.firstIndex(where: { $0.id == current }) { faces[i].data = data; faces[i].picture = nil }
+        else if let same = faces.first(where: { $0.data == data }) { current = same.id }
         else { add(data) }
         inUse(data)
     }
@@ -225,12 +256,10 @@ final class Model {
         inUse(one.data)
     }
 
-    /// The last one stays: the app always has a face.
+    /// A character goes with all its outfits. The one that is the owner's face stays.
     func remove(_ one: OwnFace) {
-        guard faces.count > 1 else { return }
-        if one.id == current, let other = faces.first(where: { $0.id != one.id }) { use(other) }
-        guard one.id != current else { return }
-        faces.removeAll { $0.id == one.id }
+        guard one.parent == nil ? !isMine(one) : one.id != current else { return }
+        faces.removeAll { $0.id == one.id || $0.parent == one.id }
         store()
     }
 
@@ -243,7 +272,7 @@ final class Model {
         Faces.shared.refresh(for: data)
     }
 
-    private func store() { if let raw = try? JSONEncoder().encode(faces) { try? raw.write(to: shelf, options: .atomic) } }
+    private func store() { UserDefaults.standard.set(current?.uuidString, forKey: "face.current"); if let raw = try? JSONEncoder().encode(faces) { try? raw.write(to: shelf, options: .atomic) } }
 
     /// The faces were just drawn: keeps one for the list.
     private func picture() {
