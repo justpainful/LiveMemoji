@@ -170,14 +170,15 @@ struct BannerArt: View {
 
     /// Leaning rows over the whole picture.
     private var pattern: some View {
-        let big = liveH * 0.34 * look.size, sx = big * 1.28, sy = big * 1.2, lean = -12 * CGFloat.pi / 180
+        let big = liveH * 0.34 * look.size, sx = big * 1.28, sy = big * 1.2
+        let along = CGFloat(0.97815), down = CGFloat(-0.20791)          // twelve degrees up to the right
         var spots: [(id: Int, p: CGPoint, face: Int)] = []
         let middle = CGPoint(x: width / 2 + look.shift.width * width, y: height / 2 + look.shift.height * height)
         let rows = Int(hypot(width, height) / sy / 2) + 2, columns = Int(hypot(width, height) / sx / 2) + 2
         for r in -rows...rows {
             for c in -columns...columns {
                 let u = (CGFloat(c) + (r % 2 == 0 ? 0 : 0.5)) * sx, v = CGFloat(r) * sy
-                let px: CGFloat = u * cos(lean) - v * sin(lean), py: CGFloat = u * sin(lean) + v * cos(lean)
+                let px: CGFloat = u * along - v * down, py: CGFloat = u * down + v * along
                 let p = CGPoint(x: middle.x + px, y: middle.y + py)
                 guard p.x > -big, p.y > -big, p.x < width + big, p.y < height + big else { continue }
                 spots.append((r * 1000 + c, p, abs(c + 2 * r) % faces.count))
