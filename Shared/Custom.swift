@@ -35,6 +35,7 @@ struct Custom: Codable, Identifiable, Equatable {
     var wordsX = 0.32
     var wordsY = 0.5
 
+    /// The part of the photo this size shows. A widget refuses pictures much over 700,000 dots.
     var photoFile: String { "own-\(id.uuidString)-photo" }
     var faceFile: String { "own-\(id.uuidString)-face" }
     var title: String { words.isEmpty ? (wordsFromDay ? "كلام يومي" : "ودجت بدون كلام") : words }

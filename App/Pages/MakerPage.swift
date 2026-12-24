@@ -39,7 +39,7 @@ struct MakerView: View {
         }
         .interactiveDismissDisabled()
         .task {
-            if custom.photo { photo = Shared.load(custom.photoFile).flatMap(UIImage.init(data:)) }
+            if custom.photo { photo = UIImage(contentsOfFile: Self.whole(custom).path) ?? Shared.load(custom.photoFile).flatMap(UIImage.init(data:)) }
             await drawFace()
         }
         .onChange(of: chosen) { Task { await take() } }
@@ -168,6 +168,9 @@ struct MakerView: View {
 
     // MARK: Work
 
+    /// The whole photo stays in the app, for changing the size later.
+    static func whole(_ custom: Custom) -> URL { URL.documentsDirectory.appending(path: custom.photoFile + ".jpg") }
+
     private func drawFace() async {
         if custom.who == .move, !custom.move.isEmpty {
             let name = custom.move
@@ -179,14 +182,21 @@ struct MakerView: View {
     }
 
     private func take() async {
-        guard let raw = try? await chosen?.loadTransferable(type: Data.self), let image = UIImage(data: raw)?.fitted(1100) else { return }
+        guard let raw = try? await chosen?.loadTransferable(type: Data.self), let image = UIImage(data: raw)?.fitted(1800) else { return }
         photo = image
         custom.photo = true
     }
 
     private func save() {
         typing = false
-        if custom.photo, let photo, let raw = photo.jpegData(compressionQuality: 0.78) { Shared.save(raw, as: custom.photoFile) } else { custom.photo = false; Shared.drop(custom.photoFile) }
+        if custom.photo, let photo, let raw = photo.filling(custom.size.points, dots: 640_000).jpegData(compressionQuality: 0.82) {
+            Shared.save(raw, as: custom.photoFile)
+            try? photo.jpegData(compressionQuality: 0.9)?.write(to: Self.whole(custom), options: .atomic)
+        } else {
+            custom.photo = false
+            Shared.drop(custom.photoFile)
+            try? FileManager.default.removeItem(at: Self.whole(custom))
+        }
         if custom.who == .move, let raw = face?.pngData() { Shared.save(raw, as: custom.faceFile) } else { Shared.drop(custom.faceFile) }
         if let i = store.customs.firstIndex(where: { $0.id == custom.id }) { store.customs[i] = custom } else { store.customs.append(custom) }
         store.keepCustoms()
@@ -254,6 +264,16 @@ extension Color {
 }
 
 extension UIImage {
+    /// The middle of the picture in this shape, with at most this many dots.
+    func filling(_ shape: CGSize, dots: CGFloat) -> UIImage {
+        let k = min(3, sqrt(dots / (shape.width * shape.height))), to = CGSize(width: (shape.width * k).rounded(.down), height: (shape.height * k).rounded(.down))
+        let grow = max(to.width / size.width, to.height / size.height), w = size.width * grow, h = size.height * grow
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: to, format: format).image { _ in draw(in: CGRect(x: (to.width - w) / 2, y: (to.height - h) / 2, width: w, height: h)) }
+    }
+
     /// Upright, and no longer than this on its long side.
     func fitted(_ most: CGFloat) -> UIImage {
         let k = min(1, most / max(size.width * scale, size.height * scale)), to = CGSize(width: size.width * scale * k, height: size.height * scale * k)

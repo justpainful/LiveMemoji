@@ -237,6 +237,7 @@ final class Store {
         customs.removeAll { $0.id == custom.id }
         Shared.drop(custom.photoFile)
         Shared.drop(custom.faceFile)
+        try? FileManager.default.removeItem(at: MakerView.whole(custom))
         keepCustoms()
     }
 

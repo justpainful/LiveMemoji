@@ -44,6 +44,15 @@ enum Shared {
         }
     }
 
+    /// What a widget did, read by the simulator run.
+    static func note(_ text: String) {
+        #if DEBUG
+        guard let url = (folder ?? own).appending(path: "notes.txt") as URL? else { return }
+        let old = (try? Data(contentsOf: url)) ?? Data()
+        try? (old + Data("\(Date.now.formatted(date: .omitted, time: .standard)) \(text)\n".utf8)).write(to: url)
+        #endif
+    }
+
     static func drop(_ name: String) {
         try? FileManager.default.removeItem(at: own.appending(path: name))
         if let folder { try? FileManager.default.removeItem(at: folder.appending(path: name)) }

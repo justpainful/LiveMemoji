@@ -21,9 +21,10 @@ struct MineEntry: TimelineEntry {
 
 struct MineTurns: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> MineEntry { MineEntry(date: .now) }
-    func snapshot(for intent: PickCustom, in context: Context) async -> MineEntry { entry(intent, context) }
+    func snapshot(for intent: PickCustom, in context: Context) async -> MineEntry { Shared.note("mine snapshot \(context.family)"); return entry(intent, context) }
     func timeline(for intent: PickCustom, in context: Context) async -> Timeline<MineEntry> {
         let now = entry(intent, context)
+        Shared.note("mine timeline \(context.family) \(now.custom?.title ?? "none") of \(Custom.all().count)")
         guard let custom = now.custom else { return Timeline(entries: [now], policy: .after(.now + 900)) }
         guard custom.who == .day || custom.wordsFromDay else { return Timeline(entries: [now], policy: .never) }
         return Timeline(entries: now.life.turns(after: now.date).prefix(14).map { MineEntry(date: $0, custom: custom, life: now.life) }, policy: .atEnd)
@@ -38,6 +39,7 @@ struct MineTurns: AppIntentTimelineProvider {
 private struct MineView: View {
     var entry: MineEntry
     var body: some View {
+        let _ = Shared.note("mine view \(entry.custom?.title ?? "none")")
         if let custom = entry.custom {
             CustomFront(custom: custom,
                         face: custom.who == .move ? Kept.image(custom.faceFile) : Kept.image(Snapshot(date: entry.date, life: entry.life).face) ?? Kept.image(Pose.calm.file),

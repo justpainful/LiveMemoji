@@ -1,0 +1,44 @@
+name: Widget
+
+on: workflow_dispatch
+
+concurrency:
+  group: widget
+  cancel-in-progress: true
+
+jobs:
+  look:
+    name: Look at the made widget on ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15-intel, macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | grep -v Candidate | sort -V | tail -1)" && xcodebuild -version
+      - run: (curl -fsSL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q /tmp/xg.zip -d /tmp && /tmp/xcodegen/bin/xcodegen generate) && mkdir -p out build
+      - name: Put it on the Home Screen
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; r=sorted((k for k in d if 'iOS' in k), key=lambda k:[int(x) for x in re.findall('[0-9]+',k.split('iOS-')[1])[:2]]); print(next(x['udid'] for k in reversed(r) for x in d[k] if x['name'].startswith('iPhone 1')))")
+          (xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b) > out/boot.txt 2>&1 &
+          xcodebuild build-for-testing -project LiveMemoji.xcodeproj -scheme HomeScreen -configuration Debug -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES -derivedDataPath build/sim > out/sim.log 2>&1 || { grep "error:" out/sim.log | sort -u | head -40; exit 1; }
+          wait
+          xcrun simctl ui "$UDID" appearance dark
+          A=build/sim/Build/Products/Debug-iphonesimulator/LiveMemoji.app
+          ls $A/PlugIns/AlikeWidgets.appex $A/PlugIns/AlikeWidgets.appex/Metadata.appintents || true
+          TEST_RUNNER_QUICK=1 xcodebuild test-without-building -project LiveMemoji.xcodeproj -scheme HomeScreen -destination "id=$UDID" -derivedDataPath build/sim -resultBundlePath out/home.xcresult > out/uitest.log 2>&1 || tail -40 out/uitest.log
+          (cd out && xcrun xcresulttool export attachments --path home.xcresult --output-path home) || true; rm -rf out/home.xcresult
+          APP=com.justpainful.LiveMemoji
+          G=$(xcrun simctl get_app_container "$UDID" $APP groups | head -1 | cut -f2); ls -la "$G"; cat "$G/notes.txt" | tail -40 || true
+          log show --last 8m --info --style compact --predicate 'process == "AlikeWidgets" OR (process == "chronod" AND eventMessage CONTAINS[c] "alike")' > out/widgets.log 2>/dev/null || true
+          grep -iE "mine|PickCustom|too large|archiv|error|fail" out/widgets.log | cut -c1-420 | awk '!s[substr($0,60,120)]++' | head -60 || true
+          cp ~/Library/Logs/DiagnosticReports/{LiveMemoji,AlikeWidgets}* out/ 2>/dev/null || true
+          for w in "-maker 16" "-widgets 8"; do set -- $w; xcrun simctl terminate "$UDID" $APP || true; xcrun simctl launch "$UDID" $APP -demo -standin $1; sleep $2; xcrun simctl io "$UDID" screenshot "out/page$1.png"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: widget-${{ matrix.image }}
+          path: out/
