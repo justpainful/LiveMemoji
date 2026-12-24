@@ -24,7 +24,7 @@ jobs:
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys; d=json.load(sys.stdin)['devices']; r=sorted((k for k in d if 'iOS' in k), key=lambda k:[int(x) for x in re.findall('[0-9]+',k.split('iOS-')[1])[:2]]); print(next(x['udid'] for k in reversed(r) for x in d[k] if x['name'].startswith('iPhone 1')))")
           (xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b) > out/boot.txt 2>&1 &
-          xcodebuild build-for-testing -project LiveMemoji.xcodeproj -scheme HomeScreen -configuration Debug -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG TRIAL' -derivedDataPath build/sim > out/sim.log 2>&1 || { grep "error:" out/sim.log | sort -u | head -40; exit 1; }
+          xcodebuild build-for-testing -project LiveMemoji.xcodeproj -scheme HomeScreen -configuration Debug -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES -derivedDataPath build/sim > out/sim.log 2>&1 || { grep "error:" out/sim.log | sort -u | head -40; exit 1; }
           wait
           xcrun simctl ui "$UDID" appearance dark
           A=build/sim/Build/Products/Debug-iphonesimulator/LiveMemoji.app
@@ -35,8 +35,8 @@ jobs:
           APP=com.justpainful.LiveMemoji
           G=$(xcrun simctl get_app_container "$UDID" $APP groups | head -1 | cut -f2); ls -la "$G"; cat "$G/notes.txt" | tail -40 || true
           kill $S || true; wc -l /tmp/stream.log
-          grep -iE "alike|t-still|t-words|t-plain|mine" /tmp/stream.log | grep -iE "error|fail|archiv|too large|invalid|refus|reject|denied|unable|exceed|placeholder" > out/widgets.log || true
-          cut -c1-500 out/widgets.log | awk '!s[substr($0,60,120)]++' | head -70 || true
+          grep -iE "alike|mine|too large" /tmp/stream.log | grep -iE "error|fail|archiv|too large|invalid|refus|reject|denied|unable|exceed|placeholder" > out/widgets.log || true
+          echo "refused: $(grep -c 'archival failed' /tmp/stream.log)"; grep -E 'archival failed|reload: failed' out/widgets.log | cut -c1-500 | awk '!s[substr($0,60,120)]++' | head -70 || true
           cp ~/Library/Logs/DiagnosticReports/{LiveMemoji,AlikeWidgets}* out/ 2>/dev/null || true
           for w in "-maker 16" "-widgets 8"; do set -- $w; xcrun simctl terminate "$UDID" $APP || true; xcrun simctl launch "$UDID" $APP -demo -standin $1; sleep $2; xcrun simctl io "$UDID" screenshot "out/page$1.png"; done
       - uses: actions/upload-artifact@v4

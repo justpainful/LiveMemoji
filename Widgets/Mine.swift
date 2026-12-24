@@ -36,7 +36,7 @@ struct MineTurns: AppIntentTimelineProvider {
     }
 }
 
-struct MineView: View {
+private struct MineView: View {
     var entry: MineEntry
     var body: some View {
         let _ = Shared.note("mine view \(entry.custom?.title ?? "none")")

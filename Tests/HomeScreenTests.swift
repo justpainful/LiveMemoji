@@ -18,7 +18,7 @@ final class HomeScreenTests: XCTestCase {
         sleep(12)
         XCUIDevice.shared.press(.home)
         sleep(2)
-        let pages = ProcessInfo.processInfo.environment["QUICK"] == nil ? [1, 0, 3, 10] : [1, 0]
+        let pages = ProcessInfo.processInfo.environment["QUICK"] == nil ? [1, 0, 3, 10] : [1, 0, 2]
         for (turn, page) in pages.enumerated() {                              // places in the gallery: made medium, made small, face small, sleep
             home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 2)
             sleep(1)
@@ -38,12 +38,7 @@ final class HomeScreenTests: XCTestCase {
             let row = home.collectionViews.cells.matching(NSPredicate(format: "label CONTAINS 'Alike'")).firstMatch
             if row.waitForExistence(timeout: 5) { row.tap() } else if found.firstMatch.exists { found.element(boundBy: found.count - 1).tap() } else { picture("no-row"); print(home.debugDescription); return XCTFail("no row") }
             sleep(3)
-            if pages.count == 2, turn == 0 {                                         // every trial, one picture each
-                for n in 0..<6 { sleep(2); picture("trial-\(n)"); home.swipeLeft(); usleep(600_000) }
-                for _ in 0..<5 { home.swipeRight(); usleep(600_000) }
-            } else {
-                for _ in 0..<page { home.swipeLeft(); usleep(600_000) }
-            }
+            for _ in 0..<page { home.swipeLeft(); usleep(600_000) }
             sleep(1)
             picture("gallery-\(turn)")
             let put = home.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch
@@ -55,6 +50,6 @@ final class HomeScreenTests: XCTestCase {
             sleep(2)
             picture("home-\(turn)")
         }
-        for n in 1...(pages.count == 2 ? 1 : 4) { sleep(20); picture("home-final-\(n)") }
+        for n in 1...(pages.count == 3 ? 2 : 4) { sleep(20); picture("home-final-\(n)") }
     }
 }

@@ -189,7 +189,7 @@ struct MakerView: View {
 
     private func save() {
         typing = false
-        if custom.photo, let photo, let raw = photo.filling(custom.size.points, dots: 640_000).jpegData(compressionQuality: 0.82) {
+        if custom.photo, let photo, let raw = photo.filling(custom.size.points, dots: 480_000).jpegData(compressionQuality: 0.82) {
             Shared.save(raw, as: custom.photoFile)
             try? photo.jpegData(compressionQuality: 0.9)?.write(to: Self.whole(custom), options: .atomic)
         } else {

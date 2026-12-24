@@ -18,9 +18,19 @@ struct Snapshot: TimelineEntry {
     static func image(_ name: String) -> UIImage? {
         guard let data = Shared.load(name) else { return nil }
         if let old = all[name], old.data == data { return old.image }
-        guard let image = UIImage(data: data) else { return nil }
+        guard let image = UIImage(data: data).map(small) else { return nil }
         all[name] = (data, image)
         return image
+    }
+
+    /// The Home Screen refuses a widget, in every size, when one picture has more than about a million dots.
+    private static func small(_ image: UIImage) -> UIImage {
+        let w = image.size.width * image.scale, h = image.size.height * image.scale, k = sqrt(500_000 / (w * h))
+        guard k < 1 else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let to = CGSize(width: (w * k).rounded(.down), height: (h * k).rounded(.down))
+        return UIGraphicsImageRenderer(size: to, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: to)) }
     }
 }
 

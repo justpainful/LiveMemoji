@@ -5,11 +5,6 @@ import WidgetKit
 struct AlikeWidgets: WidgetBundle {
     var body: some Widget {
         MineWidget()
-        #if TRIAL
-        TrialStill()
-        TrialWords()
-        TrialPlain()
-        #endif
         FaceWidget()
         NextWidget()
         DayWidget()
