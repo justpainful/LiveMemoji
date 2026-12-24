@@ -21,6 +21,11 @@ final class Model {
     private(set) var current: UUID?
     var index = 0
     var following = false
+    /// Set by the list of faces: a new one is made when the list has closed.
+    var wantsNew = false
+    var editorFailed = false
+    private(set) var editorNew = false
+    private var editing = false
     var reactions: [String] = []
     var saving = UserDefaults.standard.bool(forKey: "saving") {
         didSet { UserDefaults.standard.set(saving, forKey: "saving"); engine.saving = saving }
@@ -83,15 +88,40 @@ final class Model {
     }
 
     /// Changes the one in use, or makes another next to it.
-    func openEditor(new: Bool = false) {
+    func openEditor(new: Bool = false, wait: Bool = true) {
+        Task {
+            // a page on its way out takes everything on top of it along
+            for _ in 0..<60 where wait && Self.closing { try? await Task.sleep(for: .milliseconds(50)) }
+            show(editorFor: new)
+        }
+    }
+
+    private static var root: UIViewController? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.rootViewController
+    }
+
+    private static var closing: Bool {
+        var one = root?.presentedViewController
+        while let now = one { if now.isBeingDismissed || now.isBeingPresented { return true }; one = now.presentedViewController }
+        return false
+    }
+
+    private func show(editorFor new: Bool) {
+        editorNew = new
+        editing = true
         let now = new ? nil : try? Data(contentsOf: file)
         guard let editor = engine.editor(for: now, done: { data in
-            Task { @MainActor in if let data { self.keep(data, new: new) } }
-        }) else { return }
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        var top = scene?.keyWindow?.rootViewController
+            Task { @MainActor in self.editing = false; if let data { self.keep(data, new: new) } }
+        }) else { editorFailed = true; return }
+        var top = Self.root
         while let next = top?.presentedViewController { top = next }
         top?.present(editor, animated: true)
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            let there = editor.viewIfLoaded?.window != nil
+            engine.note("editor on screen: \(there)")
+            if !there && editing { editorFailed = true }
+        }
     }
 
     func toggleFollow() {

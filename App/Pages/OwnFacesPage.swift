@@ -18,7 +18,7 @@ struct OwnFacesView: View {
                                 if model.faces.count > 1 { Button("احذفه", systemImage: "trash", role: .destructive) { model.remove(one) } }
                             }
                     }
-                    Button { dismiss(); Task { try? await Task.sleep(for: .milliseconds(450)); model.openEditor(new: true) } } label: {
+                    Button { model.wantsNew = true; dismiss() } label: {      // the editor opens once this sheet is really gone
                         RoundedRectangle(cornerRadius: 28).fill(Color.accentColor).aspectRatio(1, contentMode: .fit)
                             .overlay {
                                 VStack(spacing: 8) {

@@ -44,7 +44,7 @@ struct FacePage: View {
                     }
                 }
             }
-            .sheet(item: $sheet) { which in
+            .sheet(item: $sheet, onDismiss: { if model.wantsNew { model.wantsNew = false; model.openEditor(new: true) } }) { which in
                 switch which {
                 case .moves: MovesView()
                 case .widgets: WidgetsView()
@@ -56,8 +56,22 @@ struct FacePage: View {
                 }
             }
         }
+        .alert("محرر الميموجي ما فتح", isPresented: $model.editorFailed) {
+            Button("جرب مرة ثانية") { model.openEditor(new: model.editorNew) }
+            Button("التقرير") { sheet = .report }
+            Button("إغلاق", role: .cancel) {}
+        }
         .animation(.snappy, value: model.source)
         .task {
+            #if DEBUG
+            if CommandLine.arguments.contains("-newface") {      // the same way a tap on the button goes
+                sheet = .faces; try? await Task.sleep(for: .seconds(6)); model.wantsNew = true; sheet = nil
+            }
+            if CommandLine.arguments.contains("-newface-old") {      // how it was in 0.4
+                sheet = .faces; try? await Task.sleep(for: .seconds(6)); sheet = nil
+                try? await Task.sleep(for: .milliseconds(450)); model.openEditor(new: true, wait: false)
+            }
+            #endif
             if CommandLine.arguments.contains("-widgets") { sheet = .widgets }
             if CommandLine.arguments.contains("-maker") { sheet = .maker }
             if CommandLine.arguments.contains("-faces") { sheet = .faces }
