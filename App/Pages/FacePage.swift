@@ -5,6 +5,7 @@ struct FacePage: View {
     @Environment(Model.self) private var model
     @Environment(Store.self) private var store
     @State private var sheet: Sheet?
+    @State private var watching = false
 
     enum Sheet: Identifiable { case moves, widgets, report, maker, faces, avatar, banner, selfie, model; var id: Self { self } }
 
@@ -32,6 +33,7 @@ struct FacePage: View {
                 ToolbarItem(placement: .topBarLeading) { Button("ودجت جديد", systemImage: "plus.square.on.square") { sheet = .maker } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("المزيد", systemImage: "ellipsis") {
+                        Button("يتابع معي", systemImage: "sofa.fill") { watching = true }
                         Button("شخصياتي", systemImage: "person.2.crop.square.stack") { sheet = .faces }
                         Button("سيلفي لاثنين", systemImage: "camera.fill") { sheet = .selfie }
                         Button("صورة افتار", systemImage: "person.crop.square") { sheet = .avatar }
@@ -61,7 +63,9 @@ struct FacePage: View {
             }
         }
         .animation(.snappy, value: model.source)
+        .fullScreenCover(isPresented: $watching) { WatchView() }
         .task {
+            if CommandLine.arguments.contains("-watch") { try? await Task.sleep(for: .seconds(4)); watching = true }
             #if DEBUG
             if CommandLine.arguments.contains("-newface") {      // the same way a tap on the button goes
                 sheet = .faces; try? await Task.sleep(for: .seconds(6)); model.openEditor(.new)

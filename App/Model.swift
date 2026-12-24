@@ -518,7 +518,13 @@ enum Reminders {
     /// Every night's mood question, and the evening before each exam.
     static func plan(_ life: Life) {
         let center = UNUserNotificationCenter.current()
-        center.removeAllPendingNotificationRequests()
+        center.getPendingNotificationRequests { pending in                  // the study and episode ones ("own.") stay
+            center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !$0.hasPrefix("own.") })
+            add(life, to: center)
+        }
+    }
+
+    private static func add(_ life: Life, to center: UNUserNotificationCenter) {
         guard life.nightly else { return }
         let ask = UNMutableNotificationContent()
         ask.title = "كيف مزاجك اليوم؟"

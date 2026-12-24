@@ -4,7 +4,7 @@ import SwiftUI
 struct PhotosPage: View {
     @State private var sheet: Sheet?
 
-    enum Sheet: String, Identifiable { case stickers, selfie, avatar, banner, model; var id: Self { self } }
+    enum Sheet: String, Identifiable { case stickers, selfie, booth, comic, occasion, player, avatar, banner, model; var id: Self { self } }
 
     private struct Item: Identifiable {
         var title: String, detail: String, symbol: String, colour: Color, sheet: Sheet
@@ -14,8 +14,12 @@ struct PhotosPage: View {
     private let pictures = [
         Item(title: "ملصقاتي", detail: "وجهك بكلمة، جاهز لواتساب", symbol: "face.smiling.inverse", colour: .green, sheet: .stickers),
         Item(title: "سيلفي لاثنين", detail: "أنت وواحد ثاني بصورة وحدة", symbol: "camera.fill", colour: .blue, sheet: .selfie),
+        Item(title: "كشك الصور", detail: "4 صور بشريط واحد", symbol: "photo.stack.fill", colour: .pink, sheet: .booth),
+        Item(title: "كوميك", detail: "قصة من يومك بفقاعات كلام", symbol: "bubble.left.and.bubble.right.fill", colour: .yellow, sheet: .comic),
+        Item(title: "بطاقات المناسبات", detail: "عيد ميلاد، نجاح، عيد، شكرًا", symbol: "gift.fill", colour: .red, sheet: .occasion),
     ]
     private let screen = [
+        Item(title: "بطاقة اللاعب", detail: "أرقامك من أيامك، وتلمع إذا ميلت الجوال", symbol: "crown.fill", colour: Color(hex: 0xC9A24A), sheet: .player),
         Item(title: "صورة افتار", detail: "لحساباتك", symbol: "person.crop.square.fill", colour: .orange, sheet: .avatar),
         Item(title: "بانر وهيدر", detail: "لتويتر ويوتيوب", symbol: "rectangle.fill.on.rectangle.angled.fill", colour: .purple, sheet: .banner),
         Item(title: "مجسم للكمبيوتر", detail: "ملف ثلاثي الأبعاد", symbol: "rotate.3d.fill", colour: .teal, sheet: .model),
@@ -35,6 +39,10 @@ struct PhotosPage: View {
                 switch which {
                 case .stickers: StickersView()
                 case .selfie: SelfieView()
+                case .booth: BoothView()
+                case .comic: ComicView()
+                case .occasion: OccasionView()
+                case .player: PlayerCardView()
                 case .avatar: AvatarView()
                 case .banner: BannerView()
                 case .model: ModelView()
@@ -42,7 +50,9 @@ struct PhotosPage: View {
             }
         }
         .task {
-            if CommandLine.arguments.contains("-stickers") { try? await Task.sleep(for: .seconds(3)); sheet = .stickers }
+            let said = CommandLine.arguments
+            if let i = said.firstIndex(of: "-make"), i + 1 < said.count, let which = Sheet(rawValue: said[i + 1]) { try? await Task.sleep(for: .seconds(3)); sheet = which }
+            if said.contains("-stickers") { try? await Task.sleep(for: .seconds(3)); sheet = .stickers }
         }
     }
 
