@@ -7,6 +7,7 @@ struct OwnFacesView: View {
     @State private var path: [UUID] = []
     /// Shown as one of the tabs, not as a sheet over the face.
     var inTab = false
+    @State private var outfits = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -30,7 +31,11 @@ struct OwnFacesView: View {
             .animation(.snappy, value: model.faces)
             .navigationTitle("شخصياتي")
             .navigationBarTitleDisplayMode(inTab ? .large : .inline)
-            .toolbar { if !inTab { ToolbarItem(placement: .cancellationAction) { Button("إغلاق", systemImage: "xmark") { dismiss() } } } }
+            .toolbar {
+                if !inTab { ToolbarItem(placement: .cancellationAction) { Button("إغلاق", systemImage: "xmark") { dismiss() } } }
+                ToolbarItem(placement: .primaryAction) { Button("أطقم جاهزة", systemImage: "tshirt.fill") { outfits = true } }
+            }
+            .sheet(isPresented: $outfits) { OutfitsView() }
             .navigationDestination(for: UUID.self) { CharacterView(id: $0) }
         }
         .presentationDetents([.large])

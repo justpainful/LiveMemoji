@@ -11,6 +11,8 @@ struct AlikeWidgets: WidgetBundle {
         MoodWidget()
         SleepWidget()
         IslandWidget()
+        PanelControl()
+        StudyControl()
     }
 }
 

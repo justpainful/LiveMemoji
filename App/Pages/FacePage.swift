@@ -8,7 +8,7 @@ struct FacePage: View {
     @State private var watching = false
     @State private var panel = false
 
-    enum Sheet: Identifiable { case moves, widgets, report, maker, faces, avatar, banner, selfie, model, stickers, wallpaper, mood, study, group, film, talk; var id: Self { self } }
+    enum Sheet: Identifiable { case moves, widgets, report, maker, faces, avatar, banner, selfie, model, stickers, wallpaper, mood, study, group, film, talk, outfits; var id: Self { self } }
 
     var body: some View {
         @Bindable var model = model
@@ -68,12 +68,22 @@ struct FacePage: View {
                 case .group: GroupPhotoView()
                 case .film: MonthFilmView()
                 case .talk: TalkView()
+                case .outfits: OutfitsView()
                 }
             }
         }
         .animation(.snappy, value: model.source)
         .fullScreenCover(isPresented: $watching) { WatchView() }
         .overlay { if panel { SayPanel(pick: run, close: { panel = false }) } }
+        .onReceive(NotificationCenter.default.publisher(for: .init("alike.action"))) { note in
+            switch (note.object as? String).flatMap(AlikeAction.init(rawValue:)) {
+            case .panel: panel = true
+            case .study: sheet = .study
+            case .watch: watching = true
+            case .stickers: sheet = .stickers
+            case nil: break
+            }
+        }
         .task {
             if CommandLine.arguments.contains("-panel") { try? await Task.sleep(for: .seconds(4)); panel = true }
             if CommandLine.arguments.contains("-watch") { try? await Task.sleep(for: .seconds(4)); watching = true }
@@ -99,7 +109,7 @@ struct FacePage: View {
     /// What each button in the panel opens.
     private func run(_ one: SayPanel.Action) {
         switch one {
-        case .outfit: sheet = .faces
+        case .outfit: sheet = .outfits
         case .wallpaper: sheet = .wallpaper
         case .morningSticker: sheet = .stickers
         case .mood: sheet = .mood

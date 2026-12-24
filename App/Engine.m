@@ -433,6 +433,41 @@
   return SEND(id)((id)NSClassFromString(@"AVTMemoji"), NSSelectorFromString(@"neutralMemoji"));
 }
 
+#pragma mark Clothes
+
+- (NSData *)dress:(NSData *)memoji parts:(NSDictionary<NSNumber *, NSString *> *)parts colours:(NSDictionary<NSNumber *, NSArray<NSString *> *> *)colours {
+  if (![self load]) return nil;
+  @try {
+    id avatar = [self spare:memoji ?: _data];
+    Class P = NSClassFromString(@"AVTPreset"), C = NSClassFromString(@"AVTColorPreset");
+    if (!avatar || !P || !C) return nil;
+    for (NSNumber *category in parts) {
+      id preset = SEND(id, long, id)((id)P, NSSelectorFromString(@"presetWithCategory:identifier:"), category.longValue, parts[category]);
+      if (!preset) { [self note:[NSString stringWithFormat:@"dress: no %@ in %@", parts[category], category]]; return nil; }
+      SEND(void, id, long)(avatar, NSSelectorFromString(@"setPreset:forCategory:"), preset, category.longValue);
+    }
+    for (NSNumber *category in colours) {
+      NSArray<NSString *> *names = colours[category];
+      for (NSUInteger i = 0; i < names.count; i++) {
+        id colour = SEND(id, id, long)((id)C, NSSelectorFromString(@"colorPresetWithName:category:"), names[i], category.longValue);
+        if (colour) SEND(void, id, long, unsigned long)(avatar, NSSelectorFromString(@"setColorPreset:forCategory:colorIndex:"), colour, category.longValue, i);
+      }
+    }
+    return SEND(id)(avatar, NSSelectorFromString(@"dataRepresentation"));
+  } @catch (NSException *e) {
+    [self note:[NSString stringWithFormat:@"dress: %@", e.reason]];
+    return nil;
+  }
+}
+
+- (NSString *)part:(long)category of:(NSData *)memoji {
+  if (![self load]) return nil;
+  @try {
+    id preset = SEND(id, long)([self spare:memoji ?: _data], NSSelectorFromString(@"presetForCategory:"), category);
+    return [preset valueForKey:@"identifier"];
+  } @catch (NSException *e) { return nil; }
+}
+
 - (void)still:(NSString *)name side:(double)side done:(void (^)(UIImage *))done { [self still:name of:_data side:side done:done]; }
 
 - (void)still:(NSString *)name of:(NSData *)memoji side:(double)side done:(void (^)(UIImage *))done {
