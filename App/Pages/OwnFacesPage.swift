@@ -36,6 +36,7 @@ struct OwnFacesView: View {
                 ToolbarItem(placement: .primaryAction) { Button("أطقم جاهزة", systemImage: "tshirt.fill") { outfits = true } }
             }
             .sheet(isPresented: $outfits) { OutfitsView() }
+            .task { if inTab, CommandLine.arguments.contains("-outfits") { try? await Task.sleep(for: .seconds(4)); outfits = true } }
             .navigationDestination(for: UUID.self) { CharacterView(id: $0) }
         }
         .presentationDetents([.large])
