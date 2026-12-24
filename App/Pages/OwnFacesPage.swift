@@ -19,13 +19,14 @@ struct OwnFacesView: View {
                             }
                     }
                     Button { dismiss(); Task { try? await Task.sleep(for: .milliseconds(450)); model.openEditor(new: true) } } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: "plus").font(.largeTitle)
-                            Text("ميموجي جديد").font(.headline)
-                        }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                        .background(Color.accentColor, in: .rect(cornerRadius: 28))
+                        RoundedRectangle(cornerRadius: 28).fill(Color.accentColor).aspectRatio(1, contentMode: .fit)
+                            .overlay {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "plus").font(.largeTitle.weight(.semibold))
+                                    Text("ميموجي جديد").font(.headline)
+                                }
+                                .foregroundStyle(.white)
+                            }
                     }
                     .buttonStyle(.plain)
                 }

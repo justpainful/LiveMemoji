@@ -79,8 +79,11 @@ struct AvatarArt: View {
 
     /// The light on the wall behind the head.
     private func glow(_ colour: Color, _ strength: Double, _ reach: CGFloat) -> some View {
-        RadialGradient(colors: [colour.opacity(strength * (0.4 + look.power * 0.6)), colour.opacity(0)],
-                       center: UnitPoint(x: 0.5 + from * 0.22, y: 0.38), startRadius: 0, endRadius: side * reach)
+        // fades like real light: no bright dot in the middle and no edge where it ends
+        RadialGradient(stops: (0...12).map { i in
+            let t = Double(i) / 12, fall = 0.5 + 0.5 * cos(.pi * t)
+            return .init(color: colour.opacity(strength * (0.4 + look.power * 0.6) * fall), location: t)
+        },                     center: UnitPoint(x: 0.5 + from * 0.22, y: 0.38), startRadius: 0, endRadius: side * reach * 1.35)
     }
 
     private func person(_ image: UIImage) -> some View {

@@ -23,6 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)accepts:(NSData *)recipe NS_SWIFT_NAME(accepts(_:));
 
 - (BOOL)load;
+/// Adds a line to the report.
+- (void)note:(NSString *)line;
 /// Memoji saved on this iPhone. Empty when iOS does not let this app read them.
 - (void)readOwn:(void (^)(NSArray<NSData *> *found))done;
 /// The Memoji on the owner's own contact card. iOS asks for permission first.
