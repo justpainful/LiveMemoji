@@ -9,14 +9,14 @@ import UserNotifications
     static func start(_ kind: IslandAttributes.Kind, colour: Int, _ state: IslandAttributes.ContentState, stale: Date? = nil) -> Activity<IslandAttributes>? {
         end(kind)
         guard allowed else { return nil }
-        return try? Activity.request(attributes: IslandAttributes(kind: kind, colour: colour), content: ActivityContent(state: state, staleDate: stale), pushType: nil)
+        return try? Activity.request(attributes: IslandAttributes(kind: kind, colour: colour), content: ActivityContent(state: state.withPicture(), staleDate: stale), pushType: nil)
     }
 
     static func update(_ kind: IslandAttributes.Kind, _ state: IslandAttributes.ContentState, alert: String? = nil) {
         for one in Activity<IslandAttributes>.activities where one.attributes.kind == kind {
             Task {
                 let note = alert.map { AlertConfiguration(title: LocalizedStringResource(stringLiteral: state.title), body: LocalizedStringResource(stringLiteral: $0), sound: .default) }
-                await one.update(ActivityContent(state: state, staleDate: state.until), alertConfiguration: note)
+                await one.update(ActivityContent(state: state.withPicture(), staleDate: state.until), alertConfiguration: note)
             }
         }
     }

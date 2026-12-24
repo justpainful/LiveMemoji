@@ -51,8 +51,11 @@ struct Snapshot: TimelineEntry {
 /// The face, small enough for the island and the lock screen.
 struct IslandFace: View {
     var name: String
+    var picture: Data? = nil
     var body: some View {
-        if let image = Kept.thumb(name) ?? Kept.thumb(Pose.calm.file) {
+        if let picture, let image = UIImage(data: picture) {
+            Image(uiImage: image).resizable().scaledToFit().clipShape(.circle)
+        } else if let image = Kept.thumb(name) ?? Kept.thumb(Pose.calm.file) {
             Image(uiImage: image).resizable().scaledToFit()
         } else {
             Image(systemName: "face.smiling").resizable().scaledToFit().fontWeight(.light).opacity(0.6)

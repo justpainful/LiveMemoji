@@ -1,6 +1,7 @@
 import ActivityKit
 import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 /// What the island and the lock screen show while something is going on: a study round, an episode about to start, or an important notice.
@@ -19,6 +20,17 @@ struct IslandAttributes: ActivityAttributes {
         /// For the day: a line above the title, and whether it is about an exam.
         var top = ""
         var exam = false
+        /// The time of the next change, short, for the small island: 7:15
+        var short = ""
+        /// A tiny copy of the face carried inside the activity itself, since the island cannot always reach the kept pictures.
+        var picture: Data?
+
+        /// The same, with the face picture put in. ActivityKit allows 4 KB in all, so it is small and a JPEG on a dark round.
+        @MainActor func withPicture() -> Self {
+            var one = self
+            one.picture = IslandPicture.make(face)
+            return one
+        }
     }
 
     var kind: Kind
@@ -31,6 +43,7 @@ struct PriorityCard: View {
     var title: String
     var detail: String
     var face: String
+    var picture: Data? = nil
     var until: Date?
     var tag = "مهم الحين"
     var glow: [Color] = [Color(hex: 0x4FB0FF), Color(hex: 0x6F8BFF), Color(hex: 0xB48CFF), Color(hex: 0xFF8FD0), Color(hex: 0x4FB0FF)]
@@ -48,7 +61,7 @@ struct PriorityCard: View {
             .padding(.horizontal, 16).padding(.top, 13).padding(.bottom, 11)
             Rectangle().fill(.white.opacity(0.25)).frame(height: 0.5)
             HStack(spacing: 12) {
-                IslandFace(name: face).frame(width: 48, height: 48)
+                IslandFace(name: face, picture: picture).frame(width: 48, height: 48)
                     .background(LinearGradient(colors: [Color(hex: 0x1F2B4D), Color(hex: 0x0D1224)], startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tag).font(.caption.weight(.semibold)).foregroundStyle(Color(hex: 0xBED7FF))
@@ -82,13 +95,14 @@ enum IslandDay {
         let next = life.turns(after: now.addingTimeInterval(60)).first
         let face = life.look.isEmpty || life.asleep(now) ? life.pose(now).file : "face-picked"
         let soon = next.flatMap { $0.timeIntervalSince(now) < 3600 ? $0 : nil }
-        return IslandAttributes.ContentState(title: h.big, detail: h.bottom, until: soon, face: face, top: h.top, exam: h.exam)
+        return IslandAttributes.ContentState(title: h.big, detail: h.bottom, until: soon, face: face, top: h.top, exam: h.exam,
+                                             short: h.bottom.components(separatedBy: " ").last ?? "")
     }
 
     /// Starts the day on the island, or brings the one there up to date.
     @MainActor static func keep(_ life: Life) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled, !life.week.isEmpty else { return }
-        let now = state(life)
+        let now = state(life).withPicture()
         if let one = Activity<IslandAttributes>.activities.first(where: { $0.attributes.kind == .day && $0.activityState == .active }) {
             Task { await one.update(ActivityContent(state: now, staleDate: life.turns(after: .now.addingTimeInterval(60)).first)) }
         } else {
@@ -110,5 +124,26 @@ struct NextMoodIntent: LiveActivityIntent {
         await IslandDay.keep(life)
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
+    }
+}
+
+/// Makes the tiny face that travels inside the activity.
+@MainActor enum IslandPicture {
+    private static var made: [String: (source: Int, data: Data)] = [:]
+
+    static func make(_ name: String) -> Data? {
+        guard let raw = Shared.load(name) ?? Shared.load(Pose.calm.file) else { return nil }
+        if let old = made[name], old.source == raw.hashValue { return old.data }
+        guard let full = UIImage(data: raw) else { return nil }
+        let side: CGFloat = 52, format = UIGraphicsImageRendererFormat()
+        format.scale = 1; format.opaque = true
+        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { c in
+            UIColor(red: 0.12, green: 0.15, blue: 0.24, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            full.draw(in: CGRect(x: 0, y: 2, width: side, height: side))
+        }
+        var quality: CGFloat = 0.7, data = small.jpegData(compressionQuality: quality)
+        while let d = data, d.count > 2200, quality > 0.25 { quality -= 0.1; data = small.jpegData(compressionQuality: quality) }
+        if let data { made[name] = (raw.hashValue, data) }
+        return data
     }
 }

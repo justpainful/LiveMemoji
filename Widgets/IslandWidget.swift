@@ -14,7 +14,7 @@ struct IslandWidget: Widget {
         } dynamicIsland: { context in
             let colour = Color(hex: context.attributes.colour), state = context.state, day = context.attributes.kind == .day
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { IslandFace(name: state.face).frame(width: 56, height: 56).padding(.leading, 4) }
+                DynamicIslandExpandedRegion(.leading) { IslandFace(name: state.face, picture: state.picture).frame(width: 56, height: 56).padding(.leading, 4) }
                 DynamicIslandExpandedRegion(.trailing) {
                     if let until = state.until, until > .now {
                         Text(timerInterval: Date.now...until, countsDown: true).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(colour).frame(width: 72)
@@ -40,19 +40,23 @@ struct IslandWidget: Widget {
                     }
                 }
             } compactLeading: {
-                IslandFace(name: state.face).frame(width: 26, height: 26)
+                IslandFace(name: state.face, picture: state.picture).frame(width: 26, height: 26)
             } compactTrailing: {
                 if context.attributes.kind == .study && context.isStale {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(colour)
                 } else if let until = state.until, until > .now {
                     Text(timerInterval: Date.now...until, countsDown: true).monospacedDigit().foregroundStyle(colour).frame(width: 44)
                 } else if day {
-                    Image(systemName: state.exam ? "exclamationmark.circle.fill" : symbol(for: state.title)).foregroundStyle(colour)
+                    HStack(spacing: 4) {                                          // the middle is the camera, so the time sits beside the symbol
+                        Image(systemName: state.exam ? "exclamationmark.circle.fill" : symbol(for: state.title))
+                        Text(state.short).font(.subheadline.monospacedDigit().weight(.semibold))
+                    }
+                    .foregroundStyle(colour)
                 } else {
                     Image(systemName: "sparkles").foregroundStyle(colour)
                 }
             } minimal: {
-                IslandFace(name: state.face).frame(width: 22, height: 22)
+                IslandFace(name: state.face, picture: state.picture).frame(width: 22, height: 22)
             }
             .keylineTint(colour)
         }
@@ -87,7 +91,7 @@ struct IslandWidget: Widget {
             .padding(16)
         case .study:
             HStack(spacing: 14) {
-                IslandFace(name: state.face).frame(width: 64, height: 64)
+                IslandFace(name: state.face, picture: state.picture).frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(state.title).font(.headline)
                     Text(state.detail).font(.subheadline).foregroundStyle(.secondary)
@@ -105,12 +109,12 @@ struct IslandWidget: Widget {
             .foregroundStyle(.white)
             .padding(16)
         case .day where state.exam:
-            PriorityCard(title: state.title, detail: "\(state.top)، \(state.detail)", face: state.face, until: nil, tag: "اختبار جاي")
+            PriorityCard(title: state.title, detail: "\(state.top)، \(state.detail)", face: state.face, picture: state.picture, until: nil, tag: "اختبار جاي")
                 .padding(6)
         case .day:
             VStack(spacing: 10) {
                 HStack(spacing: 14) {
-                    IslandFace(name: state.face).frame(width: 60, height: 60)
+                    IslandFace(name: state.face, picture: state.picture).frame(width: 60, height: 60)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(state.top).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         Text(state.title).font(.title3.weight(.bold))
@@ -124,7 +128,7 @@ struct IslandWidget: Widget {
             .foregroundStyle(.white)
             .padding(14)
         case .episode, .notice:
-            PriorityCard(title: state.title, detail: state.detail, face: state.face, until: state.until, tag: context.attributes.kind == .episode ? "قبل الحلقة" : "مهم الحين")
+            PriorityCard(title: state.title, detail: state.detail, face: state.face, picture: state.picture, until: state.until, tag: context.attributes.kind == .episode ? "قبل الحلقة" : "مهم الحين")
                 .padding(6)
         }
     }
