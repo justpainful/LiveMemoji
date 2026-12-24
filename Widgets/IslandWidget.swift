@@ -1,8 +1,9 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// The island and the lock screen card for a study round, an episode about to start, or an important notice.
+/// The island and the lock screen card: the day with its next lesson, a study round, an episode about to start, or an important notice.
 struct IslandWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: IslandAttributes.self) { context in
@@ -11,17 +12,20 @@ struct IslandWidget: Widget {
                 .activityBackgroundTint(Color.black.opacity(0.35))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            let colour = Color(hex: context.attributes.colour), state = context.state
+            let colour = Color(hex: context.attributes.colour), state = context.state, day = context.attributes.kind == .day
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { FaceImage(name: state.face).frame(width: 52, height: 52) }
+                DynamicIslandExpandedRegion(.leading) { IslandFace(name: state.face).frame(width: 56, height: 56).padding(.leading, 4) }
                 DynamicIslandExpandedRegion(.trailing) {
                     if let until = state.until, until > .now {
-                        Text(timerInterval: Date.now...until, countsDown: true).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(colour).frame(width: 70)
+                        Text(timerInterval: Date.now...until, countsDown: true).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(colour).frame(width: 72)
+                    } else if day {
+                        Image(systemName: state.exam ? "exclamationmark.circle.fill" : symbol(for: state.title)).font(.title2).foregroundStyle(colour).padding(.trailing, 6)
                     }
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
-                        Text(state.title).font(.headline)
+                        if !state.top.isEmpty { Text(state.top).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                        Text(state.title).font(.headline).lineLimit(1)
                         Text(state.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
@@ -31,45 +35,81 @@ struct IslandWidget: Widget {
                             ForEach(0..<state.rounds, id: \.self) { i in Capsule().fill(i < state.round ? colour : colour.opacity(0.25)).frame(height: 5) }
                         }
                         .padding(.horizontal, 8)
+                    } else if day {
+                        buttons(colour)
                     }
                 }
             } compactLeading: {
-                FaceImage(name: state.face).frame(width: 24, height: 24)
+                IslandFace(name: state.face).frame(width: 26, height: 26)
             } compactTrailing: {
                 if let until = state.until, until > .now {
                     Text(timerInterval: Date.now...until, countsDown: true).monospacedDigit().foregroundStyle(colour).frame(width: 44)
+                } else if day {
+                    Image(systemName: state.exam ? "exclamationmark.circle.fill" : symbol(for: state.title)).foregroundStyle(colour)
                 } else {
                     Image(systemName: "sparkles").foregroundStyle(colour)
                 }
             } minimal: {
-                FaceImage(name: state.face).frame(width: 22, height: 22)
+                IslandFace(name: state.face).frame(width: 22, height: 22)
             }
             .keylineTint(colour)
         }
     }
 
+    /// Two buttons right on the island: the mood changes there and then; the panel opens the app.
+    private func buttons(_ colour: Color) -> some View {
+        HStack(spacing: 10) {
+            Button(intent: NextMoodIntent()) { Label("غير مزاجي", systemImage: "theatermasks.fill").frame(maxWidth: .infinity) }
+                .tint(colour)
+            Button(intent: OpenAlikeIntent(.panel)) { Label("قل له", systemImage: "sparkles").frame(maxWidth: .infinity) }
+                .tint(.white.opacity(0.25))
+        }
+        .font(.caption.weight(.semibold))
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+    }
+
     @ViewBuilder private func lock(_ context: ActivityViewContext<IslandAttributes>) -> some View {
-        let state = context.state
+        let state = context.state, colour = Color(hex: context.attributes.colour)
         switch context.attributes.kind {
         case .study:
             HStack(spacing: 14) {
-                FaceImage(name: state.face).frame(width: 64, height: 64)
+                IslandFace(name: state.face).frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(state.title).font(.headline)
                     Text(state.detail).font(.subheadline).foregroundStyle(.secondary)
                     if state.rounds > 0 {
                         HStack(spacing: 4) {
-                            ForEach(0..<state.rounds, id: \.self) { i in Capsule().fill(i < state.round ? Color(hex: context.attributes.colour) : .white.opacity(0.2)).frame(height: 5) }
+                            ForEach(0..<state.rounds, id: \.self) { i in Capsule().fill(i < state.round ? colour : .white.opacity(0.2)).frame(height: 5) }
                         }
                     }
                 }
                 Spacer(minLength: 0)
                 if let until = state.until, until > .now {
-                    Text(timerInterval: Date.now...until, countsDown: true).font(.title.monospacedDigit().weight(.bold)).foregroundStyle(Color(hex: context.attributes.colour)).frame(width: 96)
+                    Text(timerInterval: Date.now...until, countsDown: true).font(.title.monospacedDigit().weight(.bold)).foregroundStyle(colour).frame(width: 96)
                 }
             }
             .foregroundStyle(.white)
             .padding(16)
+        case .day where state.exam:
+            PriorityCard(title: state.title, detail: "\(state.top)، \(state.detail)", face: state.face, until: nil, tag: "اختبار جاي")
+                .padding(6)
+        case .day:
+            VStack(spacing: 10) {
+                HStack(spacing: 14) {
+                    IslandFace(name: state.face).frame(width: 60, height: 60)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(state.top).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(state.title).font(.title3.weight(.bold))
+                        Text(state.detail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: symbol(for: state.title)).font(.title).foregroundStyle(colour)
+                }
+                buttons(colour)
+            }
+            .foregroundStyle(.white)
+            .padding(14)
         case .episode, .notice:
             PriorityCard(title: state.title, detail: state.detail, face: state.face, until: state.until, tag: context.attributes.kind == .episode ? "قبل الحلقة" : "مهم الحين")
                 .padding(6)

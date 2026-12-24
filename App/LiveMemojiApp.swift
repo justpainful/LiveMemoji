@@ -39,10 +39,11 @@ struct Pages: View {
         .onOpenURL { store.open($0) }
         .onChange(of: page) { model.awake(page == .face) }
         .onChange(of: phase) {
-            if phase == .active { store.reread(); pending(); dressForNow() }
+            if phase == .active { store.reread(); pending(); dressForNow(); IslandDay.keep(store.life) }
             model.awake(phase == .active && page == .face)
         }
         .onReceive(NotificationCenter.default.publisher(for: .init("mood"))) { _ in store.reread() }
+        .onChange(of: store.life) { IslandDay.keep(store.life) }
         .alert(store.arrived?.week == nil ? "وجه جديد للشلة" : "جدول جديد", isPresented: .init(get: { store.arrived != nil }, set: { if !$0 { store.arrived = nil } }), presenting: store.arrived) { parcel in
             Button(parcel.week == nil ? "أضفه" : "ركبه") {
                 store.accept(parcel)
@@ -58,7 +59,7 @@ struct Pages: View {
             model.start()
             pending()
             await arguments()
-            try? await Task.sleep(for: .seconds(8)); dressForNow(); model.makeClaude()
+            try? await Task.sleep(for: .seconds(8)); dressForNow(); model.makeClaude(); IslandDay.keep(store.life)
         }
     }
 

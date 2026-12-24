@@ -1,9 +1,11 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
+import WidgetKit
 
 /// What the island and the lock screen show while something is going on: a study round, an episode about to start, or an important notice.
 struct IslandAttributes: ActivityAttributes {
-    enum Kind: String, Codable, Hashable { case study, episode, notice }
+    enum Kind: String, Codable, Hashable { case study, episode, notice, day }
 
     struct ContentState: Codable, Hashable {
         var title: String
@@ -14,6 +16,9 @@ struct IslandAttributes: ActivityAttributes {
         var rounds = 0
         /// The face picture kept by the app, by its file name.
         var face = Pose.calm.file
+        /// For the day: a line above the title, and whether it is about an exam.
+        var top = ""
+        var exam = false
     }
 
     var kind: Kind
@@ -43,7 +48,7 @@ struct PriorityCard: View {
             .padding(.horizontal, 16).padding(.top, 13).padding(.bottom, 11)
             Rectangle().fill(.white.opacity(0.25)).frame(height: 0.5)
             HStack(spacing: 12) {
-                FaceImage(name: face).frame(width: 48, height: 48)
+                IslandFace(name: face).frame(width: 48, height: 48)
                     .background(LinearGradient(colors: [Color(hex: 0x1F2B4D), Color(hex: 0x0D1224)], startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tag).font(.caption.weight(.semibold)).foregroundStyle(Color(hex: 0xBED7FF))
@@ -67,5 +72,43 @@ struct PriorityCard: View {
             RoundedRectangle(cornerRadius: 24).strokeBorder(AngularGradient(colors: glow, center: .center, angle: .degrees(turn)), lineWidth: 2.2)
                 .background(RoundedRectangle(cornerRadius: 24).strokeBorder(AngularGradient(colors: glow, center: .center, angle: .degrees(turn)), lineWidth: 8).blur(radius: 9).opacity(0.75))
         }
+    }
+}
+
+/// The face on the island all day: the next lesson, the exam that is coming, and the mood.
+enum IslandDay {
+    static func state(_ life: Life, now: Date = .now) -> IslandAttributes.ContentState {
+        let h = life.headline(now)
+        let next = life.turns(after: now.addingTimeInterval(60)).first
+        let face = life.look.isEmpty || life.asleep(now) ? life.pose(now).file : "face-picked"
+        let soon = next.flatMap { $0.timeIntervalSince(now) < 3600 ? $0 : nil }
+        return IslandAttributes.ContentState(title: h.big, detail: h.bottom, until: soon, face: face, top: h.top, exam: h.exam)
+    }
+
+    /// Starts the day on the island, or brings the one there up to date.
+    @MainActor static func keep(_ life: Life) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled, !life.week.isEmpty else { return }
+        let now = state(life)
+        if let one = Activity<IslandAttributes>.activities.first(where: { $0.attributes.kind == .day && $0.activityState == .active }) {
+            Task { await one.update(ActivityContent(state: now, staleDate: life.turns(after: .now.addingTimeInterval(60)).first)) }
+        } else {
+            _ = try? Activity.request(attributes: IslandAttributes(kind: .day, colour: now.exam ? 0x4FB0FF : 0x0A84FF),
+                                      content: ActivityContent(state: now, staleDate: life.turns(after: .now.addingTimeInterval(60)).first), pushType: nil)
+        }
+    }
+}
+
+/// Today's mood, changed from the island: calm, happy, tired, angry, then round again.
+struct NextMoodIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "غير مزاجي"
+    init() {}
+    func perform() async throws -> some IntentResult {
+        var life = Life.read() ?? Life()
+        let key = Day.key(.now), now = life.moods[key]
+        life.moods[key] = Mood(rawValue: ((now?.rawValue ?? -1) + 1) % Mood.allCases.count)
+        life.write()
+        await IslandDay.keep(life)
+        WidgetCenter.shared.reloadAllTimelines()
+        return .result()
     }
 }

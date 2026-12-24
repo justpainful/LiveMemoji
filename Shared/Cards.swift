@@ -23,6 +23,20 @@ struct Snapshot: TimelineEntry {
         return image
     }
 
+    /// A small copy for the island and the lock screen card, which show nothing when a picture is big.
+    static func thumb(_ name: String, side: CGFloat = 150) -> UIImage? {
+        guard let data = Shared.load(name) else { return nil }
+        let key = "\(name)@\(Int(side))"
+        if let old = all[key], old.data == data { return old.image }
+        guard let full = UIImage(data: data) else { return nil }
+        let k = side / max(full.size.width * full.scale, full.size.height * full.scale), format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let to = CGSize(width: (full.size.width * full.scale * k).rounded(), height: (full.size.height * full.scale * k).rounded())
+        let image = UIGraphicsImageRenderer(size: to, format: format).image { _ in full.draw(in: CGRect(origin: .zero, size: to)) }
+        all[key] = (data, image)
+        return image
+    }
+
     /// The Home Screen refuses a widget, in every size, when one picture has more than about a million dots.
     private static func small(_ image: UIImage) -> UIImage {
         let w = image.size.width * image.scale, h = image.size.height * image.scale, k = sqrt(500_000 / (w * h))
@@ -31,6 +45,18 @@ struct Snapshot: TimelineEntry {
         format.scale = 1
         let to = CGSize(width: (w * k).rounded(.down), height: (h * k).rounded(.down))
         return UIGraphicsImageRenderer(size: to, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: to)) }
+    }
+}
+
+/// The face, small enough for the island and the lock screen.
+struct IslandFace: View {
+    var name: String
+    var body: some View {
+        if let image = Kept.thumb(name) ?? Kept.thumb(Pose.calm.file) {
+            Image(uiImage: image).resizable().scaledToFit()
+        } else {
+            Image(systemName: "face.smiling").resizable().scaledToFit().fontWeight(.light).opacity(0.6)
+        }
     }
 }
 
