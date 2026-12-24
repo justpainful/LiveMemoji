@@ -35,7 +35,8 @@ jobs:
           run -demo -standin -page 0; sleep 20; shot face
           for n in 1 2 3 4; do run -demo -standin -page $n; sleep 10; shot tab$n; done
           run -demo -standin -page 1 -stickers; sleep 30; shot stickers
-          for m in booth comic occasion player; do run -demo -standin -page 1 -make $m; sleep 16; shot make-$m; done
+          run -demo -standin -page 0 -panel; sleep 14; shot panel
+          for m in booth comic occasion player wallpaper month group inPhoto gif; do run -demo -standin -page 1 -make $m; sleep 16; shot make-$m; done
           run -demo -standin -page 3 -study; sleep 12; shot study
           run -demo -standin -page 0 -watch; sleep 16; shot watch
           D=$(xcrun simctl get_app_container "$UDID" $APP data)/Documents; cp "$D"/report.txt "$D"/*.png out/ 2>/dev/null || true; tail -30 "$D/report.txt" | cut -c1-240
