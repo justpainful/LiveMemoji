@@ -121,6 +121,7 @@ struct MoodPage: View {
     }
 }
 
-private extension View {
+extension View {
+    /// A rounded group on the grouped background, used by several pages.
     func card() -> some View { padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26)) }
 }
