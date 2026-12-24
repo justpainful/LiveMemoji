@@ -198,7 +198,8 @@ struct OccasionView: View {
 
 /// The phone's tilt, for the shine on the card. Reading the motion needs no permission.
 @MainActor @Observable final class Tilt {
-    var x = 0.0, y = 0.0
+    var x = 0.0
+    var y = 0.0
     private let motion = CMMotionManager()
     func start() {
         guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
