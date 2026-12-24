@@ -39,7 +39,7 @@ struct Pages: View {
         .onOpenURL { store.open($0) }
         .onChange(of: page) { model.awake(page == .face) }
         .onChange(of: phase) {
-            if phase == .active { store.reread() }
+            if phase == .active { store.reread(); pending(); dressForNow() }
             model.awake(phase == .active && page == .face)
         }
         .onReceive(NotificationCenter.default.publisher(for: .init("mood"))) { _ in store.reread() }
@@ -56,7 +56,26 @@ struct Pages: View {
         .task {
             demo()
             model.start()
+            pending()
             await arguments()
+            try? await Task.sleep(for: .seconds(8)); dressForNow()
+        }
+    }
+
+    /// The smart wardrobe: the outfit that goes with this time of day.
+    private func dressForNow() {
+        guard let outfit = Wardrobe.now(), model.wearing != outfit.name, !model.faces.isEmpty else { return }
+        model.wear(outfit)
+    }
+
+    /// Something asked for by Siri, a shortcut or the Control Center, left as a note before the app opened.
+    private func pending() {
+        guard let raw = Shared.load("pending-action"), !raw.isEmpty, let what = AlikeAction(rawValue: String(decoding: raw, as: UTF8.self)) else { return }
+        Shared.save(Data(), as: "pending-action")
+        page = .face
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            NotificationCenter.default.post(name: .init("alike.action"), object: what.rawValue)
         }
     }
 

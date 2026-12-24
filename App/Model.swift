@@ -171,6 +171,21 @@ final class Model {
         askName(one.id)
     }
 
+    /// Puts on a ready outfit: an outfit of the owner's character with these clothes, made once and then worn again.
+    @discardableResult func wear(_ outfit: Outfit) -> Bool {
+        guard let me = faces.first(where: { $0.id == current }), let base = faces.first(where: { $0.id == me.root }) else { return false }
+        if let made = faces.first(where: { $0.root == me.root && $0.name == outfit.name }) { use(made); return true }
+        guard let data = engine.dress(base.data, parts: outfit.parts, colours: outfit.colours), engine.accepts(data) else { return false }
+        let one = OwnFace(name: outfit.name, parent: me.root, data: data)
+        faces.append(one)
+        store()
+        use(one)
+        return true
+    }
+
+    /// The name of the outfit worn now, when it is one of the ready ones.
+    var wearing: String? { faces.first { $0.id == current }?.name }
+
     /// Another character that starts the same and goes its own way.
     func copy(_ one: OwnFace) { append(OwnFace(name: "نسخة من \(title(one))", data: one.data, picture: one.picture)) }
 
