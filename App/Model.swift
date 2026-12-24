@@ -208,6 +208,7 @@ struct Parcel: Codable {
 final class Store {
     var life: Life { didSet { if life != oldValue { save() } } }
     var friends: [Friend] { didSet { if let raw = try? JSONEncoder().encode(friends) { try? raw.write(to: Self.friendsFile, options: .atomic) } } }
+    var customs = Custom.all()
     var arrived: Parcel?
     var badFile = false
 
@@ -225,6 +226,18 @@ final class Store {
         life.write()
         WidgetCenter.shared.reloadAllTimelines()
         Reminders.plan(life)
+    }
+
+    func keepCustoms() {
+        if let raw = try? JSONEncoder().encode(customs) { Shared.save(raw, as: "customs.json") }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func drop(_ custom: Custom) {
+        customs.removeAll { $0.id == custom.id }
+        Shared.drop(custom.photoFile)
+        Shared.drop(custom.faceFile)
+        keepCustoms()
     }
 
     func set(_ mood: Mood?, on date: Date = .now) { life.moods[Day.key(date)] = mood }

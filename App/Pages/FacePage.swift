@@ -6,7 +6,7 @@ struct FacePage: View {
     @Environment(Store.self) private var store
     @State private var sheet: Sheet?
 
-    enum Sheet: Identifiable { case moves, widgets, report; var id: Self { self } }
+    enum Sheet: Identifiable { case moves, widgets, report, maker; var id: Self { self } }
 
     var body: some View {
         @Bindable var model = model
@@ -29,6 +29,7 @@ struct FacePage: View {
             .background { backdrop }
             .navigationTitle("وجهي")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("ودجت جديد", systemImage: "plus.square.on.square") { sheet = .maker } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("المزيد", systemImage: "ellipsis") {
                         Button("الودجت", systemImage: "square.grid.2x2") { sheet = .widgets }
@@ -45,12 +46,14 @@ struct FacePage: View {
                 case .moves: MovesView()
                 case .widgets: WidgetsView()
                 case .report: ReportView()
+                case .maker: MakerView(custom: Custom())
                 }
             }
         }
         .animation(.snappy, value: model.source)
         .task {
             if CommandLine.arguments.contains("-widgets") { sheet = .widgets }
+            if CommandLine.arguments.contains("-maker") { sheet = .maker }
             if CommandLine.arguments.contains("-moves") { try? await Task.sleep(for: .seconds(4)); sheet = .moves }
         }
     }
@@ -212,6 +215,7 @@ struct WidgetsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
+                    MineRow()
                     NextCard(entry: entry).padding(16).frame(height: 160).background(Color.hero).clipShape(.rect(cornerRadius: 26))
                     HStack(spacing: 18) {
                         FaceCard(entry: entry).padding(16).frame(height: 160).frame(maxWidth: .infinity).background(Color.sky, in: .rect(cornerRadius: 26))

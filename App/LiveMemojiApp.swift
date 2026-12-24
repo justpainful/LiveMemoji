@@ -83,6 +83,20 @@ struct Pages: View {
             if let day = Day.calendar.date(byAdding: .day, value: -back, to: .now), back % 6 != 0 { life.moods[Day.key(day)] = Mood(rawValue: [0, 1, 1, 2, 0, 3, 1][back % 7]) }
         }
         store.life = life
+        // two made widgets: a colour with a chosen move, and a photo with words in a bubble
+        var one = Custom(size: .small, colour: 0xFF9F0A, words: "صباح الفل")
+        one.arrange()
+        var two = Custom(size: .medium, photo: true, words: "اليوم يومك يا بطل", bubble: true)
+        two.arrange()
+        let scene = UIGraphicsImageRenderer(size: CGSize(width: 1100, height: 700)).image { c in
+            let colours = [UIColor.systemTeal.cgColor, UIColor.systemIndigo.cgColor] as CFArray
+            c.cgContext.drawLinearGradient(CGGradient(colorsSpace: nil, colors: colours, locations: [0, 1])!, start: .zero, end: CGPoint(x: 1100, y: 700), options: [])
+            UIColor.systemYellow.setFill()
+            c.cgContext.fillEllipse(in: CGRect(x: 120, y: 90, width: 220, height: 220))
+        }
+        if let raw = scene.jpegData(compressionQuality: 0.8) { Shared.save(raw, as: two.photoFile) }
+        store.customs = [one, two]
+        store.keepCustoms()
     }
 }
 

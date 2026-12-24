@@ -44,6 +44,14 @@ enum Shared {
         }
     }
 
+    static func drop(_ name: String) {
+        try? FileManager.default.removeItem(at: own.appending(path: name))
+        if let folder { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
+        for group in keys {
+            SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: "alike", kSecAttrAccount: name, kSecAttrAccessGroup: group] as CFDictionary)
+        }
+    }
+
     static func load(_ name: String) -> Data? {
         if let folder, let data = try? Data(contentsOf: folder.appending(path: name)) { return data }
         for group in keys {

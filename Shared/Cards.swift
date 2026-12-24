@@ -12,21 +12,22 @@ struct Snapshot: TimelineEntry {
     }
 }
 
-struct FaceImage: View {
-    var name: String
-    /// One picture for each face. A widget draws many hours ahead within very little memory, so they all share it.
-    @MainActor private static var kept: [String: (data: Data, image: UIImage)] = [:]
-
-    @MainActor private static func image(_ name: String) -> UIImage? {
-        guard let data = Shared.load(name) ?? Shared.load(Pose.calm.file) else { return nil }
-        if let old = kept[name], old.data == data { return old.image }
+/// One picture for each name. A widget draws many hours ahead within very little memory, so they all share it.
+@MainActor enum Kept {
+    private static var all: [String: (data: Data, image: UIImage)] = [:]
+    static func image(_ name: String) -> UIImage? {
+        guard let data = Shared.load(name) else { return nil }
+        if let old = all[name], old.data == data { return old.image }
         guard let image = UIImage(data: data) else { return nil }
-        kept[name] = (data, image)
+        all[name] = (data, image)
         return image
     }
+}
 
+struct FaceImage: View {
+    var name: String
     var body: some View {
-        if let image = Self.image(name) {
+        if let image = Kept.image(name) ?? Kept.image(Pose.calm.file) {
             Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit()
         } else {
             Image(systemName: "face.smiling").resizable().scaledToFit().fontWeight(.light).opacity(0.6).padding(12)

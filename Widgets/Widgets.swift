@@ -4,6 +4,7 @@ import WidgetKit
 @main
 struct AlikeWidgets: WidgetBundle {
     var body: some Widget {
+        MineWidget()
         FaceWidget()
         NextWidget()
         DayWidget()

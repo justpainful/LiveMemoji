@@ -18,7 +18,7 @@ final class HomeScreenTests: XCTestCase {
         sleep(12)
         XCUIDevice.shared.press(.home)
         sleep(2)
-        for (turn, page) in [4, 0, 7, 6].enumerated() {                              // places in the gallery: next medium, face small, sleep, mood
+        for (turn, page) in [1, 0, 3, 10].enumerated() {                              // places in the gallery: made medium, made small, face small, sleep
             home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 2)
             sleep(1)
             let edit = home.buttons["Edit"].firstMatch
