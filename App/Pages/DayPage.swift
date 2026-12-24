@@ -8,6 +8,7 @@ struct DayPage: View {
     @State private var editing = false
     @State private var importing = false
     @State private var exam: Exam?
+    @State private var moods = false
 
     var body: some View {
         TimelineView(.everyMinute) { time in
@@ -17,6 +18,7 @@ struct DayPage: View {
                 }
                 .navigationTitle(store.life.nextDay(time.date).map { Day.title($0.day, from: time.date) } ?? "يومي")
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { Button("مزاجي", systemImage: "chart.bar.xaxis") { moods = true } }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu("المزيد", systemImage: "ellipsis") {
                             Button("اختبار جديد", systemImage: "plus") { exam = Exam() }
@@ -29,6 +31,7 @@ struct DayPage: View {
         }
         .sheet(isPresented: $editing) { WeekEditor(week: store.life.week, bed: store.life.bed) }
         .sheet(item: $exam) { ExamEditor(exam: $0) }
+        .sheet(isPresented: $moods) { MoodPage() }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.alike, .json, .data]) { if case .success(let url) = $0 { store.open(url) } }
         .task { if CommandLine.arguments.contains("-week") { editing = true } }
     }

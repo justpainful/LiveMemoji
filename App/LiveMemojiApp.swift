@@ -18,7 +18,7 @@ struct LiveMemojiApp: App {
     }
 }
 
-enum Page: Hashable { case face, day, mood, friends }
+enum Page: Hashable { case face, photos, characters, day, friends }
 
 struct Pages: View {
     @Environment(\.scenePhase) private var phase
@@ -28,10 +28,11 @@ struct Pages: View {
 
     var body: some View {
         TabView(selection: $page) {
-            Tab("وجهي", systemImage: "face.smiling", value: Page.face) { FacePage() }
+            Tab("وجهي", systemImage: "face.smiling.inverse", value: Page.face) { FacePage() }
+            Tab("صوري", systemImage: "paintbrush.pointed.fill", value: Page.photos) { PhotosPage() }
+            Tab("شخصياتي", systemImage: "person.2.crop.square.stack.fill", value: Page.characters) { OwnFacesView(inTab: true) }
             Tab("يومي", systemImage: "calendar", value: Page.day) { DayPage() }
-            Tab("مزاجي", systemImage: "chart.bar.xaxis", value: Page.mood) { MoodPage() }
-            Tab("الشلة", systemImage: "person.2.fill", value: Page.friends) { FriendsPage() }
+            Tab("شلتي", systemImage: "person.3.fill", value: Page.friends) { FriendsPage() }
         }
         .environment(model)
         .environment(store)
@@ -62,7 +63,7 @@ struct Pages: View {
     /// Test starts, used by the simulator run.
     private func arguments() async {
         let said = CommandLine.arguments
-        if let i = said.firstIndex(of: "-page"), i + 1 < said.count { page = [.face, .day, .mood, .friends][Int(said[i + 1]) ?? 0] }
+        if let i = said.firstIndex(of: "-page"), i + 1 < said.count { page = [.face, .photos, .characters, .day, .friends][min(4, Int(said[i + 1]) ?? 0)] }
         if said.contains("-editor") { model.openEditor() }
         if said.contains("-react"), let first = model.reactions.first {
             try? await Task.sleep(for: .seconds(12))

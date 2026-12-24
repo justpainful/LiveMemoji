@@ -5,6 +5,8 @@ struct OwnFacesView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(Model.self) private var model
     @State private var path: [UUID] = []
+    /// Shown as one of the tabs, not as a sheet over the face.
+    var inTab = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -27,8 +29,8 @@ struct OwnFacesView: View {
             .animation(.snappy, value: model.current)
             .animation(.snappy, value: model.faces)
             .navigationTitle("شخصياتي")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إغلاق", systemImage: "xmark") { dismiss() } } }
+            .navigationBarTitleDisplayMode(inTab ? .large : .inline)
+            .toolbar { if !inTab { ToolbarItem(placement: .cancellationAction) { Button("إغلاق", systemImage: "xmark") { dismiss() } } } }
             .navigationDestination(for: UUID.self) { CharacterView(id: $0) }
         }
         .presentationDetents([.large])
