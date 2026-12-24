@@ -81,11 +81,11 @@
   _configs = [NSMutableDictionary dictionary];
   _keep = [NSMutableArray array];
   NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
-  _route = [kept integerForKey:@"still.route"];
-  if ([kept boolForKey:@"still.busy"]) {          // the app stopped while making one: go on with the next way
+  _route = [kept integerForKey:@"still.route.3"];
+  if ([kept boolForKey:@"still.busy.3"]) {          // the app stopped while making one: go on with the next way
     _route++;
-    [kept setInteger:_route forKey:@"still.route"];
-    [kept setBool:NO forKey:@"still.busy"];
+    [kept setInteger:_route forKey:@"still.route.3"];
+    [kept setBool:NO forKey:@"still.busy.3"];
   }
   NSURL *docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
   _before = [NSString stringWithContentsOfURL:[docs URLByAppendingPathComponent:@"report.txt"] encoding:NSUTF8StringEncoding error:nil];
@@ -403,17 +403,17 @@
     dispatch_async(dispatch_get_main_queue(), ^{
       if (answered) return;
       answered = YES;
-      [kept setBool:NO forKey:@"still.busy"];
+      [kept setBool:NO forKey:@"still.busy.3"];
       id one = [image isKindOfClass:NSArray.class] ? [image firstObject] : image;
       if (one && CFGetTypeID((__bridge CFTypeRef)one) == CGImageGetTypeID()) one = [UIImage imageWithCGImage:(__bridge CGImageRef)one];
       UIImage *cut = [one isKindOfClass:UIImage.class] ? [self trim:one] : nil;
-      if (!cut) [self note:[@"no still of " stringByAppendingString:name]];
+      [self note:[NSString stringWithFormat:@"still %@: %@ %@", name, cut ? @"made" : @"NONE from", one ? NSStringFromClass([one class]) : @"nothing"]];
       done(cut);
     });
   };
   if (!_avatar) { answer(nil); return; }
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ answer(nil); });
-  [kept setBool:YES forKey:@"still.busy"]; [kept synchronize];
+  [kept setBool:YES forKey:@"still.busy.3"]; [kept synchronize];
   @try {
     id config = _configs[name];
     Class generator = NSClassFromString(@"AVTStickerGenerator");
@@ -432,6 +432,12 @@
 
 /// Cuts the empty edges off and centres what is left in a square.
 - (UIImage *)trim:(UIImage *)image {
+  if (!image.CGImage) {                           // drawn by Core Image: make it plain first
+    UIGraphicsImageRendererFormat *plain = [UIGraphicsImageRendererFormat new];
+    plain.scale = 1; plain.opaque = NO;
+    UIImage *from = image;
+    image = [[[UIGraphicsImageRenderer alloc] initWithSize:from.size format:plain] imageWithActions:^(UIGraphicsImageRendererContext *x) { [from drawAtPoint:CGPointZero]; }];
+  }
   CGImageRef cg = image.CGImage;
   if (!cg) return nil;
   size_t w = CGImageGetWidth(cg), h = CGImageGetHeight(cg);

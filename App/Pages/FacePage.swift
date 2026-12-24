@@ -242,17 +242,21 @@ struct WidgetsView: View {
 /// What worked and what did not, for sending back. Holds counts and names of calls, no Memoji data.
 struct ReportView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(Store.self) private var store
+    @State private var file: URL?
     private let text = "shared \(Shared.route), widgets read it: \(Shared.load("widget-read") != nil)\n" + Engine.shared.report
 
     var body: some View {
         NavigationStack {
             ScrollView {
+                if let file { ShareLink(item: file) { Label("أرسل ملف الودجت", systemImage: "square.and.arrow.up") }.buttonStyle(.borderedProminent).padding(.top) }
                 Text(text)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
             }
+            .task { file = store.forWidgets() }
             .environment(\.layoutDirection, .leftToRight)
             .navigationTitle("التقرير")
             .navigationBarTitleDisplayMode(.inline)

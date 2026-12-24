@@ -10,12 +10,32 @@ enum Shared {
         for name in groups { if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name) { return url } }
         return nil
     }()
-    static let keys: [String] = ((entitlement("keychain-access-groups") as? [String]) ?? []).map { $0.replacingOccurrences(of: "*", with: "alike") }
+    /// A free account signs with "TEAM.*". The keychain takes that name as it is written, not as a pattern, so it is tried first.
+    static let keys: [String] = {
+        let raw = (entitlement("keychain-access-groups") as? [String]) ?? []
+        return raw + raw.filter { $0.contains("*") }.map { $0.replacingOccurrences(of: "*", with: "alike") }
+    }()
+    /// This program's own copy, so the app never depends on the shared place for its own pages.
+    private static let own: URL = {
+        let url = URL.applicationSupportDirectory.appending(path: "shared")
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
 
-    /// "g1 k2": a group works, two keychain groups. Shown small on a widget that has nothing to show, so a picture of it says why.
-    static var route: String { "g\(folder == nil ? 0 : 1) k\(keys.count)" }
+    /// "g0 k2 *:0 alike:-34018 6": no group, two keychain groups with the answer each gave, and how many faces can be read.
+    /// Shown small on a widget that has nothing to show, so a picture of it says why.
+    static let route: String = {
+        let tried = keys.map { group -> String in
+            let item: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "alike", kSecAttrAccount: "try", kSecAttrAccessGroup: group]
+            SecItemDelete(item as CFDictionary)
+            let answer = SecItemAdd(item.merging([kSecValueData: Data([1]), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock]) { $1 } as CFDictionary, nil)
+            return "\(group.split(separator: ".").last ?? "-"):\(answer)"
+        }
+        return (["g\(folder == nil ? 0 : 1)", "k\(keys.count)"] + tried + ["\(Pose.allCases.filter { load($0.file) != nil }.count)"]).joined(separator: " ")
+    }()
 
     static func save(_ data: Data, as name: String) {
+        try? data.write(to: own.appending(path: name), options: .atomic)
         if let folder { try? data.write(to: folder.appending(path: name), options: .atomic); return }
         for group in keys {
             let item: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "alike", kSecAttrAccount: name, kSecAttrAccessGroup: group]
@@ -25,13 +45,14 @@ enum Shared {
     }
 
     static func load(_ name: String) -> Data? {
-        if let folder { return try? Data(contentsOf: folder.appending(path: name)) }
+        if let folder, let data = try? Data(contentsOf: folder.appending(path: name)) { return data }
         for group in keys {
             var found: CFTypeRef?
             let ask: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "alike", kSecAttrAccount: name, kSecAttrAccessGroup: group, kSecReturnData: true]
             if SecItemCopyMatching(ask as CFDictionary, &found) == errSecSuccess, let data = found as? Data { return data }
         }
-        return nil
+        if let data = try? Data(contentsOf: own.appending(path: name)) { return data }
+        return Bundle.main.url(forResource: name, withExtension: nil, subdirectory: "Mine").flatMap { try? Data(contentsOf: $0) }   // put in by hand before signing
     }
 
     private static var groups: [String] {

@@ -28,8 +28,8 @@ targets:
         CFBundleDisplayName: Alike
         CFBundleDevelopmentRegion: ar
         CFBundleLocalizations: [ar]
-        CFBundleShortVersionString: "0.2.1"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.2.2"
+        CFBundleVersion: "3"
         UILaunchScreen: { UIColorName: Launch }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: عشان ميموجيك يقلد حركة وجهك. ما نصور ولا نحفظ شي.
@@ -61,8 +61,8 @@ targets:
         CFBundleDisplayName: Alike
         CFBundleDevelopmentRegion: ar
         CFBundleLocalizations: [ar]
-        CFBundleShortVersionString: "0.2.1"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.2.2"
+        CFBundleVersion: "3"
         NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
   HomeScreenTests:
     type: bundle.ui-testing

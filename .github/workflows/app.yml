@@ -16,13 +16,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [macos-15-intel]   # the Apple silicon Macs often have a long queue
+        image: [macos-15-intel, macos-15]   # the Apple silicon Macs often have a long queue
     runs-on: ${{ matrix.image }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | grep -v Candidate | sort -V | tail -1)" && xcodebuild -version
-      - run: brew install xcodegen && xcodegen generate && mkdir -p out
+      - run: (curl -fsSL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q /tmp/xg.zip -d /tmp && /tmp/xcodegen/bin/xcodegen generate || (brew install xcodegen && xcodegen generate)) && mkdir -p out
       - name: Build (unsigned)
         run: |
           set -o pipefail
@@ -50,13 +50,13 @@ jobs:
       fail-fast: false
       matrix:
         # started by hand: one kind only
-        image: ${{ fromJSON(github.event_name == 'push' && '["macos-26","macos-15","xcode-27"]' || '["macos-15"]') }}
+        image: ${{ fromJSON(github.event_name == 'push' && '["macos-26","xcode-27"]' || '["macos-15"]') }}
     runs-on: ${{ matrix.image }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | grep -v Candidate | sort -V | tail -1)" && xcodebuild -version
-      - run: brew install xcodegen && xcodegen generate && mkdir -p out build
+      - run: (curl -fsSL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q /tmp/xg.zip -d /tmp && /tmp/xcodegen/bin/xcodegen generate || (brew install xcodegen && xcodegen generate)) && mkdir -p out build
       - name: Run it and take pictures
         run: |
           set -o pipefail

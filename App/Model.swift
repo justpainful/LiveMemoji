@@ -201,6 +201,7 @@ struct Parcel: Codable {
     var week: Week?
     var exams: [Exam]?
     var bed: Int?
+    var faces: [String: Data]?
 }
 
 @MainActor @Observable
@@ -248,6 +249,15 @@ final class Store {
             let friend = Friend(name: name, picture: picture, mood: parcel.mood, day: Day.key(.now))
             if let i = friends.firstIndex(where: { $0.name == name }) { friends[i] = friend } else { friends.append(friend) }
         }
+    }
+
+    /// Everything the widgets need, for putting it in the app file by hand when this copy may not share it.
+    func forWidgets() -> URL? {
+        var all: [String: Data] = [:]
+        for name in Pose.allCases.map(\.file) + ["face-picked", "life.json"] { all[name] = Shared.load(name) }
+        let url = URL.temporaryDirectory.appending(path: "ودجت.alike")
+        guard all["face-calm"] != nil, let raw = try? JSONEncoder().encode(Parcel(faces: all)), (try? raw.write(to: url, options: .atomic)) != nil else { return nil }
+        return url
     }
 
     /// The file sent to a friend: a picture of the face, the name and today's mood. Nothing else leaves the phone.
