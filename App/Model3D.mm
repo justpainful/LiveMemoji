@@ -209,7 +209,13 @@ static void smooth(Poly &p) {
 @property id<MTLCommandQueue> queue;
 @property int kinds;
 @property NSMutableSet *seen;
+@property UIColor *skin;
 @end
+/// The engine's own stand-in for a picture that is not ready yet: loud pink squares.
+static bool standIn(const uint8_t *px, int side) {
+  int pink = 0, all = 0; for (int y = side / 16; y < side; y += side / 16) for (int x = side / 16; x < side; x += side / 16) { const uint8_t *p = px + (y * side + x) * 4; all++; pink += p[0] > 190 && p[1] < 90 && p[2] > 170; }
+  return pink * 10 > all * 6;
+}
 @implementation Painter
 - (instancetype)init {
   self = [super init]; _device = MTLCreateSystemDefaultDevice(); _queue = [_device newCommandQueue]; _seen = [NSMutableSet set];
@@ -260,8 +266,8 @@ static void smooth(Poly &p) {
   MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:side height:side mipmapped:NO];
   d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead; d.storageMode = MTLStorageModePrivate;
   id<MTLTexture> picture = [_device newTextureWithDescriptor:d]; id<MTLBuffer> back = [_device newBufferWithLength:side * side * 4 options:MTLResourceStorageModeShared];
-  NSData *last = nil;
-  for (int turn = 0; turn < 12; turn++) {                         // pictures and shaders load by themselves: draw until nothing changes
+  NSData *last = nil; bool waiting = false;                       // Apple mixes the skin picture by itself, after the first frames ask for it
+  for (int turn = 0; turn < (waiting ? 40 : 12); turn++) {                         // pictures and shaders load by themselves: draw until nothing changes
     @autoreleasepool {
       MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
       pass.colorAttachments[0].texture = picture; pass.colorAttachments[0].loadAction = MTLLoadActionClear; pass.colorAttachments[0].storeAction = MTLStoreActionStore; pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
@@ -273,10 +279,12 @@ static void smooth(Poly &p) {
     }
     NSData *now = [NSData dataWithBytes:back.contents length:side * side * 4];
     const uint8_t *px = (const uint8_t *)now.bytes; bool drawn = px[(side / 2 * side + side / 2) * 4 + 3] > 0;
-    if (turn > 1 && drawn && [now isEqual:last]) return now;
+    waiting = drawn && standIn(px, side);
+    if (turn > 1 && drawn && !waiting && [now isEqual:last]) return now;
     last = now; usleep(turn < 2 ? 60000 : 150000);
   }
   const uint8_t *px = (const uint8_t *)last.bytes; bool drawn = px[(side / 2 * side + side / 2) * 4 + 3] > 0;
+  if (waiting) { note(@"  Apple's skin picture never came (%@)", [get(get(material, @"diffuse"), @"contents") class]); return nil; }
   note(@"  picture %@", drawn ? @"kept changing" : @"stayed empty");
   return drawn ? last : nil;
 }
@@ -355,7 +363,8 @@ static int addMaterial(Glb &g, Painter *painter, id material, NSString *name, V2
     }
   } else {
     UIColor *c = get(get(material, @"diffuse"), @"contents"); CGFloat r = .8, gg = .8, b = .8, a = 1; if ([c isKindOfClass:UIColor.class]) [c getRed:&r green:&gg blue:&b alpha:&a];
-    note(@"  no picture for %@, one colour instead", name);
+    if (![c isKindOfClass:UIColor.class] && painter.skin) [painter.skin getRed:&r green:&gg blue:&b alpha:&a];
+    note(@"  no picture for %@, one colour instead: %.2f %.2f %.2f", name, r, gg, b);
     side = 1; px = {(uint8_t)(MIN(1, MAX(0, r)) * 255), (uint8_t)(MIN(1, MAX(0, gg)) * 255), (uint8_t)(MIN(1, MAX(0, b)) * 255), 255};
   }
   bool even = true; for (size_t i = 4; i < px.size() && even; i++) if (abs(px[i] - px[i % 4]) > 1) even = false;
@@ -441,6 +450,8 @@ static void addNode(Glb &g, Painter *painter, id node, NSSet *wanted, float scal
       // if painting ever stops the app, the next try gives the shape with plain colours
       BOOL plain = [kept boolForKey:@"model.busy"]; [kept setBool:!plain forKey:@"model.busy"]; [kept synchronize];
       Painter *painter = plain ? nil : [Painter new]; if (plain) note(@"painting stopped the app last time: plain colours");
+      id skin = get(avatar, @"skinColor"); if (skin && ![skin isKindOfClass:UIColor.class] && [skin respondsToSelector:S("CGColor")]) skin = [UIColor colorWithCGColor:SEND(CGColorRef)(skin, S("CGColor"))];
+      note(@"skin: %@", skin); if ([skin isKindOfClass:UIColor.class]) painter.skin = skin;
       if (root) { Glb g; addNode(g, painter, root, wanted, .01f, simd_make_float3(0, 0, 0)); if (g.meshes.count) file = g.file(); note(@"%lu parts, %lu pictures, %lu bytes, %.1f s", (unsigned long)g.meshes.count, (unsigned long)g.images.count, (unsigned long)file.length, CACurrentMediaTime() - began); }
     } @catch (NSException *e) { note(@"stopped: %@", e); }
     [kept setBool:NO forKey:@"model.busy"];
