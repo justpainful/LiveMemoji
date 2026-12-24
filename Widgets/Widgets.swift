@@ -10,6 +10,7 @@ struct AlikeWidgets: WidgetBundle {
         DayWidget()
         MoodWidget()
         SleepWidget()
+        IslandWidget()
     }
 }
 

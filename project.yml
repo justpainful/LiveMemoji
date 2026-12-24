@@ -32,6 +32,8 @@ targets:
         CFBundleVersion: "8"
         UILaunchScreen: { UIColorName: Launch }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSSupportsLiveActivities: true
+        NSMicrophoneUsageDescription: عشان ميموجيك يضحك وينصدم معك وانتم تشوفون. يسمع قوة الصوت بس، ما يسجل ولا يحفظ شي.
         NSCameraUsageDescription: عشان ميموجيك يقلد حركة وجهك. ما نصور ولا نحفظ شي.
         NSContactsUsageDescription: عشان نقرا ميموجيك من بطاقتك أنت. ما نرسل شي برا الجوال.
         NSPhotoLibraryAddUsageDescription: عشان نحفظ صورة افتارك في ألبومك. ما نقرا صورك.

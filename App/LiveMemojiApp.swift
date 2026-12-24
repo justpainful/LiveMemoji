@@ -110,17 +110,30 @@ struct Pages: View {
     }
 }
 
-/// The engine's own view, placed in SwiftUI.
+/// The engine's own view, placed in SwiftUI. There is one view, so the page on top holds it,
+/// and it goes back to the page underneath when that one closes.
 struct MemojiStage: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let box = UIView()
-        guard let view = Engine.shared.view else { return box }
-        view.frame = box.bounds
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        box.addSubview(view)
-        return box
+    func makeUIView(context: Context) -> StageBox { StageBox() }
+    func updateUIView(_ box: StageBox, context: Context) {}
+}
+
+final class StageBox: UIView {
+    private static let boxes = NSHashTable<StageBox>.weakObjects()
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { Self.boxes.add(self); adopt(); return }
+        Self.boxes.remove(self)
+        if Engine.shared.view?.superview === self { Self.boxes.allObjects.last { $0.window != nil }?.adopt() }
     }
-    func updateUIView(_ box: UIView, context: Context) {}
+
+    func adopt() {
+        guard let view = Engine.shared.view, view.superview !== self else { return }
+        view.removeFromSuperview()
+        view.frame = bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(view)
+    }
 }
 
 /// A kept picture of the Memoji that changes when the Memoji does.
