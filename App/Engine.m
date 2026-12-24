@@ -433,7 +433,7 @@
   return SEND(id)((id)NSClassFromString(@"AVTMemoji"), NSSelectorFromString(@"neutralMemoji"));
 }
 
-- (void)still:(NSString *)name done:(void (^)(UIImage *))done {
+- (void)still:(NSString *)name side:(double)side done:(void (^)(UIImage *))done {
   NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
   __block BOOL answered = NO;
   void (^answer)(id) = ^(id image) {
@@ -443,7 +443,7 @@
       [kept setBool:NO forKey:@"still.busy.3"];
       id one = [image isKindOfClass:NSArray.class] ? [image firstObject] : image;
       if (one && CFGetTypeID((__bridge CFTypeRef)one) == CGImageGetTypeID()) one = [UIImage imageWithCGImage:(__bridge CGImageRef)one];
-      UIImage *cut = [one isKindOfClass:UIImage.class] ? [self trim:one] : nil;
+      UIImage *cut = [one isKindOfClass:UIImage.class] ? [self trim:one side:side] : nil;
       [self note:[NSString stringWithFormat:@"still %@: %@ %@", name, cut ? @"made" : @"NONE from", one ? NSStringFromClass([one class]) : @"nothing"]];
       done(cut);
     });
@@ -459,7 +459,13 @@
       id g = SEND(id, id)([generator alloc], NSSelectorFromString(@"initWithAvatar:"), [self spare]);
       [_keep addObject:g];
       if (_keep.count > 3) [_keep removeObjectAtIndex:0];
-      SEND(void, id, id)(g, make, config, ^(id image) { answer(image); });
+      SEL large = NSSelectorFromString(@"stickerImageWithConfiguration:options:completionHandler:");
+      id options = side > 600 && [g respondsToSelector:large] ? [NSClassFromString(@"AVTStickerGeneratorOptions") new] : nil;
+      if (options) {                                                            // the engine draws it this big, nothing is stretched
+        [options setValue:@(side / 2) forKey:@"size"];
+        [options setValue:@2 forKey:@"scaleFactor"];
+        SEND(void, id, id, id)(g, large, config, options, ^(id image) { answer(image); });
+      } else SEND(void, id, id)(g, make, config, ^(id image) { answer(image); });
       return;
     }
     SEL snap = NSSelectorFromString(@"snapshotWithSize:");                      // whatever is on screen now
@@ -468,7 +474,7 @@
 }
 
 /// Cuts the empty edges off and centres what is left in a square.
-- (UIImage *)trim:(UIImage *)image {
+- (UIImage *)trim:(UIImage *)image side:(double)side {
   if (!image.CGImage) {                           // drawn by Core Image: make it plain first
     UIGraphicsImageRendererFormat *plain = [UIGraphicsImageRendererFormat new];
     plain.scale = 1; plain.opaque = NO;
@@ -488,7 +494,7 @@
   for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) if (p[y * w + x] > 12) { x0 = MIN(x0, x); x1 = MAX(x1, x); y0 = MIN(y0, y); y1 = MAX(y1, y); }
   if (x1 <= x0 || y1 <= y0) return nil;
   CGImageRef part = CGImageCreateWithImageInRect(cg, CGRectMake(x0, y0, x1 - x0 + 1, y1 - y0 + 1));
-  double pw = x1 - x0 + 1, ph = y1 - y0 + 1, side = 480, k = side / MAX(pw, ph);
+  double pw = x1 - x0 + 1, ph = y1 - y0 + 1, k = side / MAX(pw, ph);
   UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat new];
   f.scale = 1; f.opaque = NO;
   UIImage *out = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side) format:f] imageWithActions:^(UIGraphicsImageRendererContext *x) {

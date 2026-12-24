@@ -204,7 +204,7 @@ struct MakerView: View {
     }
 }
 
-private struct MoveThumb: View {
+struct MoveThumb: View {
     var name: String
     @State private var image: UIImage?
     var body: some View {

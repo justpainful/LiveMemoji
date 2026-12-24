@@ -207,16 +207,19 @@ final class Faces {
         return one
     }
 
+    /// The same reaction at full quality, for a picture to keep. Not stored.
+    func big(_ name: String) async -> UIImage? { await draw(name, side: 2048) }
+
     /// One at a time: each is a full drawing of the face.
-    private func draw(_ name: String, as pose: Pose? = nil) async -> UIImage? {
+    private func draw(_ name: String, as pose: Pose? = nil, side: Double = 480) async -> UIImage? {
         let before = tail
         let mine = Task { () -> UIImage? in
             _ = await before?.value
             if Task.isCancelled { return nil }
             #if targetEnvironment(simulator)
-            if let stand = Self.standIn(pose?.rawValue ?? name) { return stand }
+            if let stand = Self.standIn(pose?.rawValue ?? name, side) { return stand }
             #endif
-            return await withCheckedContinuation { go in Engine.shared.still(name) { go.resume(returning: $0) } }
+            return await withCheckedContinuation { go in Engine.shared.still(name, side: side) { go.resume(returning: $0) } }
         }
         tail = mine
         return await mine.value
@@ -224,12 +227,14 @@ final class Faces {
 
     #if targetEnvironment(simulator)
     /// The simulator draws only the eyes, so the pages are looked at with an emoji in place of the face.
-    private static func standIn(_ name: String) -> UIImage? {
+    private static func standIn(_ name: String, _ side: Double) -> UIImage? {
         guard CommandLine.arguments.contains("-standin") else { return nil }
         let known: [String: UInt32] = ["calm": 0x1F642, "happy": 0x1F604, "tired": 0x1F62A, "angry": 0x1F620, "sleepy": 0x1F634, "wink": 0x1F609, "focus": 0x1F9D0, "wow": 0x1F62E]
         let text = String(UnicodeScalar(known[name] ?? 0x1F60E)!) as NSString
-        return UIGraphicsImageRenderer(size: CGSize(width: 480, height: 480)).image { _ in
-            text.draw(at: CGPoint(x: 4, y: -28), withAttributes: [.font: UIFont.systemFont(ofSize: 420)])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            text.draw(at: CGPoint(x: side / 120, y: -side * 0.058), withAttributes: [.font: UIFont.systemFont(ofSize: side * 0.875)])
         }
     }
     #endif
