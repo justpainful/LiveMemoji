@@ -123,19 +123,29 @@ struct BannerArt: View {
     /// Side by side with the same space between them, clear of the words and of the profile picture.
     private var row: some View {
         let n = faces.count, middle = CGFloat(n - 1) / 2
-        let room = liveW * (hasWords ? 0.52 : shape.spot != nil ? 0.80 : 0.94), centre = hasWords ? 0.71 : shape.spot != nil ? 0.59 : 0.5
+        let beside = shape.spot != nil
+        let part: CGFloat = hasWords ? 0.52 : (beside ? 0.80 : 0.94)
+        let centre: CGFloat = hasWords ? 0.71 : (beside ? 0.59 : 0.5)
+        let room: CGFloat = liveW * part
         func far(_ i: Int) -> CGFloat { middle > 0 ? abs(CGFloat(i) - middle) / middle : 0 }
-        var bigs = (0..<n).map { liveH * 0.80 * (1 - 0.12 * far($0)) * (stands(faces[$0]) ? 1.1 : 1) * look.size }
-        func widths() -> [CGFloat] { zip(bigs, faces).map { $0 * $1.wide } }
-        var between = liveH * 0.075
-        if n > 1 {                                   // too many: closer together first, then smaller
-            let all = widths().reduce(0, +), least = -0.22 * all / CGFloat(n)
-            between = min(between, max(least, (room - all) / CGFloat(n - 1)))
+        var bigs: [CGFloat] = []
+        for i in 0..<n {
+            let near: CGFloat = 1 - 0.12 * far(i), chest: CGFloat = stands(faces[i]) ? 0.88 : 0.80
+            bigs.append(liveH * chest * near * CGFloat(look.size))
         }
-        let total = widths().reduce(0, +) + between * CGFloat(n - 1)
-        if total > room { bigs = bigs.map { $0 * room / total }; between *= room / total }
-        let wide = widths(), length = wide.reduce(0, +) + between * CGFloat(n - 1)
-        var spots: [CGFloat] = [], x = at(centre, 0).x - length / 2
+        func widths() -> [CGFloat] { (0..<n).map { (i: Int) -> CGFloat in bigs[i] * faces[i].wide } }
+        var between: CGFloat = liveH * 0.075
+        if n > 1 {                                   // too many: closer together first, then smaller
+            let all: CGFloat = widths().reduce(0, +)
+            let least: CGFloat = -0.22 * all / CGFloat(n), left: CGFloat = (room - all) / CGFloat(n - 1)
+            between = min(between, max(least, left))
+        }
+        let total: CGFloat = widths().reduce(0, +) + between * CGFloat(n - 1)
+        let k: CGFloat = min(1, room / total)
+        bigs = bigs.map { (one: CGFloat) -> CGFloat in one * k }
+        between *= k
+        let wide: [CGFloat] = widths()
+        var spots: [CGFloat] = [], x: CGFloat = at(centre, 0).x - total * k / 2
         for one in wide { spots.append(x + one / 2); x += one + between }
         return ForEach(0..<n, id: \.self) { i in
             let face = faces[i], up = stands(face)
@@ -162,11 +172,13 @@ struct BannerArt: View {
     private var pattern: some View {
         let big = liveH * 0.34 * look.size, sx = big * 1.28, sy = big * 1.2, lean = -12 * CGFloat.pi / 180
         var spots: [(id: Int, p: CGPoint, face: Int)] = []
+        let middle = CGPoint(x: width / 2 + look.shift.width * width, y: height / 2 + look.shift.height * height)
         let rows = Int(hypot(width, height) / sy / 2) + 2, columns = Int(hypot(width, height) / sx / 2) + 2
         for r in -rows...rows {
             for c in -columns...columns {
                 let u = (CGFloat(c) + (r % 2 == 0 ? 0 : 0.5)) * sx, v = CGFloat(r) * sy
-                let p = CGPoint(x: width / 2 + u * cos(lean) - v * sin(lean) + look.shift.width * width, y: height / 2 + u * sin(lean) + v * cos(lean) + look.shift.height * height)
+                let px: CGFloat = u * cos(lean) - v * sin(lean), py: CGFloat = u * sin(lean) + v * cos(lean)
+                let p = CGPoint(x: middle.x + px, y: middle.y + py)
                 guard p.x > -big, p.y > -big, p.x < width + big, p.y < height + big else { continue }
                 spots.append((r * 1000 + c, p, abs(c + 2 * r) % faces.count))
             }
