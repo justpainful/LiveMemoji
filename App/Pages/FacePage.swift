@@ -6,7 +6,7 @@ struct FacePage: View {
     @Environment(Store.self) private var store
     @State private var sheet: Sheet?
 
-    enum Sheet: Identifiable { case moves, widgets, report, maker; var id: Self { self } }
+    enum Sheet: Identifiable { case moves, widgets, report, maker, faces; var id: Self { self } }
 
     var body: some View {
         @Bindable var model = model
@@ -32,6 +32,7 @@ struct FacePage: View {
                 ToolbarItem(placement: .topBarLeading) { Button("ودجت جديد", systemImage: "plus.square.on.square") { sheet = .maker } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("المزيد", systemImage: "ellipsis") {
+                        Button("ميموجياتي", systemImage: "person.2.crop.square.stack") { sheet = .faces }
                         Button("الودجت", systemImage: "square.grid.2x2") { sheet = .widgets }
                         Toggle("توفير الطاقة", systemImage: "leaf", isOn: $model.saving)
                         Divider()
@@ -47,6 +48,7 @@ struct FacePage: View {
                 case .widgets: WidgetsView()
                 case .report: ReportView()
                 case .maker: MakerView(custom: Custom())
+                case .faces: OwnFacesView()
                 }
             }
         }
@@ -54,6 +56,7 @@ struct FacePage: View {
         .task {
             if CommandLine.arguments.contains("-widgets") { sheet = .widgets }
             if CommandLine.arguments.contains("-maker") { sheet = .maker }
+            if CommandLine.arguments.contains("-faces") { sheet = .faces }
             if CommandLine.arguments.contains("-moves") { try? await Task.sleep(for: .seconds(4)); sheet = .moves }
         }
     }

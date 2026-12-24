@@ -1,0 +1,57 @@
+import SwiftUI
+
+/// All of the owner's Memoji. The chosen one is the face of the app and of the widgets.
+struct OwnFacesView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                    ForEach(model.faces) { one in
+                        Button { model.use(one) } label: { cell(one) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(one.id == model.current ? "ميموجي مستخدم" : "ميموجي")
+                            .contextMenu {
+                                if one.id != model.current { Button("استخدمه", systemImage: "checkmark.circle") { model.use(one) } }
+                                if model.faces.count > 1 { Button("احذفه", systemImage: "trash", role: .destructive) { model.remove(one) } }
+                            }
+                    }
+                    Button { dismiss(); Task { try? await Task.sleep(for: .milliseconds(450)); model.openEditor(new: true) } } label: {
+                        VStack(spacing: 8) {
+                            Image(systemName: "plus").font(.largeTitle)
+                            Text("ميموجي جديد").font(.headline)
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                        .background(Color.accentColor, in: .rect(cornerRadius: 28))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 20)
+                Text(Faces.shared.busy ? "أرسم وجهك للودجت، ثواني" : "اللي تختاره يطلع في التطبيق والودجت. اضغط مطول عشان تحذف.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+            }
+            .animation(.snappy, value: model.current)
+            .animation(.snappy, value: model.faces)
+            .navigationTitle("ميموجياتي")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إغلاق", systemImage: "xmark") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func cell(_ one: OwnFace) -> some View {
+        RoundedRectangle(cornerRadius: 28).fill(Color.sky).aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let picture = one.picture.flatMap(UIImage.init(data:)) { Image(uiImage: picture).resizable().scaledToFit().padding(18) }
+                else { ProgressView() }
+            }
+            .overlay { if one.id == model.current { RoundedRectangle(cornerRadius: 28).strokeBorder(Color.accentColor, lineWidth: 4) } }
+            .overlay(alignment: .topLeading) {
+                if one.id == model.current { Image(systemName: "checkmark.circle.fill").font(.title2).symbolRenderingMode(.palette).foregroundStyle(.white, Color.accentColor).padding(12) }
+            }
+            .contentShape(.rect(cornerRadius: 28))
+    }
+}

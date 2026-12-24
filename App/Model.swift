@@ -2,6 +2,13 @@ import SwiftUI
 import UserNotifications
 import WidgetKit
 
+/// One of the owner's Memoji, with a small picture for the list.
+struct OwnFace: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var data: Data
+    var picture: Data?
+}
+
 /// What the app knows about the Memoji on screen.
 @MainActor @Observable
 final class Model {
@@ -9,6 +16,9 @@ final class Model {
 
     var source: Source = .looking
     var mine: [Data] = []
+    /// Every Memoji made here, and the one in use.
+    private(set) var faces: [OwnFace] = []
+    private(set) var current: UUID?
     var index = 0
     var following = false
     var reactions: [String] = []
@@ -17,6 +27,7 @@ final class Model {
     }
 
     private let file = URL.documentsDirectory.appending(path: "memoji.data")
+    private let shelf = URL.documentsDirectory.appending(path: "memojis.json")
     private let engine = Engine.shared
 
     var works: Bool { source != .broken && source != .stopped }
@@ -38,7 +49,10 @@ final class Model {
         engine.saving = saving
         guard engine.load() else { source = .broken; return }
         reactions = engine.reactions
+        faces = (try? JSONDecoder().decode([OwnFace].self, from: Data(contentsOf: shelf))) ?? []
+        Faces.shared.finished = { [weak self] in self?.picture() }
         if let saved = try? Data(contentsOf: file), engine.show(saved) {
+            if let known = faces.first(where: { $0.data == saved }) { current = known.id } else { add(saved) }
             source = .made
             Faces.shared.refresh(for: saved)
             return
@@ -61,14 +75,15 @@ final class Model {
 
     func fromCard() {
         engine.readFromMyCard { data in
-            Task { @MainActor in if let data { self.keep(data) } }
+            Task { @MainActor in if let data { self.keep(data, new: true) } }
         }
     }
 
-    func openEditor() {
-        let current = try? Data(contentsOf: file)
-        guard let editor = engine.editor(for: current, done: { data in
-            Task { @MainActor in if let data { self.keep(data) } }
+    /// Changes the one in use, or makes another next to it.
+    func openEditor(new: Bool = false) {
+        let now = new ? nil : try? Data(contentsOf: file)
+        guard let editor = engine.editor(for: now, done: { data in
+            Task { @MainActor in if let data { self.keep(data, new: new) } }
         }) else { return }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         var top = scene?.keyWindow?.rootViewController
@@ -89,11 +104,45 @@ final class Model {
 
     func react(_ name: String) { if following { toggleFollow() }; engine.react(name) }
 
-    private func keep(_ data: Data) {
+    private func keep(_ data: Data, new: Bool = false) {
         guard engine.show(data) else { return }
+        if let same = faces.first(where: { $0.data == data }) { current = same.id }
+        else if !new, let i = faces.firstIndex(where: { $0.id == current }) { faces[i].data = data; faces[i].picture = nil }
+        else { add(data) }
+        inUse(data)
+    }
+
+    func use(_ one: OwnFace) {
+        guard one.id != current, engine.show(one.data) else { return }
+        current = one.id
+        inUse(one.data)
+    }
+
+    /// The last one stays: the app always has a face.
+    func remove(_ one: OwnFace) {
+        guard faces.count > 1 else { return }
+        if one.id == current, let other = faces.first(where: { $0.id != one.id }) { use(other) }
+        guard one.id != current else { return }
+        faces.removeAll { $0.id == one.id }
+        store()
+    }
+
+    private func add(_ data: Data) { let one = OwnFace(data: data); faces.append(one); current = one.id; store() }
+
+    private func inUse(_ data: Data) {
         try? data.write(to: file, options: .atomic)
         source = .made
+        store()
         Faces.shared.refresh(for: data)
+    }
+
+    private func store() { if let raw = try? JSONEncoder().encode(faces) { try? raw.write(to: shelf, options: .atomic) } }
+
+    /// The faces were just drawn: keeps one for the list.
+    private func picture() {
+        guard let i = faces.firstIndex(where: { $0.id == current }), let now = Shared.load(Pose.happy.file), faces[i].picture != now else { return }
+        faces[i].picture = now
+        store()
     }
 }
 
@@ -103,6 +152,8 @@ final class Faces {
     static let shared = Faces()
     private(set) var version = 0
     private(set) var busy = false
+    /// Told when the pictures belong to the Memoji in use.
+    var finished: (() -> Void)?
     private var moves: [String: UIImage] = [:]
     private var work: Task<Void, Never>?
     private var tail: Task<UIImage?, Never>?
@@ -121,7 +172,7 @@ final class Faces {
         if new != mark { moves = [:] }
         mark = new
         let told = Shared.load("face-mark").map { String(decoding: $0, as: UTF8.self) }
-        guard told != new || Shared.load(Pose.calm.file) == nil else { return }
+        guard told != new || Shared.load(Pose.calm.file) == nil else { work?.cancel(); finished?(); return }
         work?.cancel()
         work = Task {
             busy = true
@@ -140,6 +191,7 @@ final class Faces {
             if let look = Life.read()?.look, !look.isEmpty, let data = await draw(look)?.pngData() { Shared.save(data, as: "face-picked") }
             if made > 0 { Shared.save(Data(new.utf8), as: "face-mark") }
             version += 1
+            finished?()
             WidgetCenter.shared.reloadAllTimelines()
         }
     }
