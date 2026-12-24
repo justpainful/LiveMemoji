@@ -14,6 +14,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) NSArray<NSString *> *reactions;
 - (NSString *)titleForReaction:(NSString *)name;
 
+/// One more live face, for a friend's Memoji. It has its own view, and must be closed.
+- (instancetype)initAsGuest;
+- (void)close;
+/// The recipe of the Memoji on screen, a few thousand bytes. Nil for the sample.
+@property (readonly, nullable) NSData *recipe;
+/// Whether this iPhone can open a recipe that came from somebody else.
+- (BOOL)accepts:(NSData *)recipe NS_SWIFT_NAME(accepts(_:));
+
 - (BOOL)load;
 /// Memoji saved on this iPhone. Empty when iOS does not let this app read them.
 - (void)readOwn:(void (^)(NSArray<NSData *> *found))done;

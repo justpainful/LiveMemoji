@@ -39,6 +39,7 @@ jobs:
           echo "refused: $(grep -c 'archival failed' /tmp/stream.log)"; grep -E 'archival failed|reload: failed' out/widgets.log | cut -c1-500 | awk '!s[substr($0,60,120)]++' | head -70 || true
           cp ~/Library/Logs/DiagnosticReports/{LiveMemoji,AlikeWidgets}* out/ 2>/dev/null || true
           for w in "-maker 16" "-widgets 8"; do set -- $w; xcrun simctl terminate "$UDID" $APP || true; xcrun simctl launch "$UDID" $APP -demo -standin $1; sleep $2; xcrun simctl io "$UDID" screenshot "out/page$1.png"; done
+          xcrun simctl terminate "$UDID" $APP || true; xcrun simctl launch --console-pty "$UDID" $APP -demo -friend -page 3 > out/friend.txt 2>&1 & sleep 18; xcrun simctl io "$UDID" screenshot out/friend.png; grep -E "friend|engine" out/friend.txt | cut -c1-240 | tail -20 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

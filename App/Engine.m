@@ -61,6 +61,7 @@
   BOOL _asleep;
   NSTimer *_nap;
   NSData *_data;
+  BOOL _guest;
   NSUInteger _route;                              // which way of making stills works here
   NSMutableArray *_keep;
   OwnStore *_store;
@@ -94,7 +95,42 @@
   return self;
 }
 
+- (instancetype)initAsGuest {
+  self = [super init];
+  _guest = YES;
+  _names = [NSMutableArray array];
+  _configs = [NSMutableDictionary dictionary];
+  _keep = [NSMutableArray array];
+  return self;
+}
+
+- (void)close {
+  [_nap invalidate]; _nap = nil;
+  [_link invalidate]; _link = nil;
+  [self draw:NO];
+  [_view removeFromSuperview];
+  _avatar = nil;
+}
+
+- (NSData *)recipe {
+#if DEBUG
+  Class sample = NSClassFromString(@"AVTMemoji");                 // the simulator has nobody's Memoji
+  SEL plain = NSSelectorFromString(@"neutralMemojiDataRepresentation");
+  if (!_data && [sample respondsToSelector:plain]) return SEND(id)((id)sample, plain);
+#endif
+  return _data;
+}
+
+- (BOOL)accepts:(NSData *)recipe {
+  if (recipe.length == 0 || recipe.length > 200000 || ![self load]) return NO;
+  @try {
+    Class c = [self class:@"AVTAvatar" plus:@"canLoadDataRepresentation:"];
+    return c && SEND(BOOL, id)((id)c, NSSelectorFromString(@"canLoadDataRepresentation:"), recipe);
+  } @catch (NSException *e) { [self note:[@"accepts: " stringByAppendingString:e.description]]; return NO; }
+}
+
 - (void)note:(NSString *)line {
+  if (_guest) { [Engine.shared note:[@"friend: " stringByAppendingString:line]]; return; }
   NSLog(@"[engine] %@", line);
   @synchronized(_log) {
     [_log appendFormat:@"%@\n", line];
@@ -233,10 +269,11 @@
     if (!avatar || ![self can:_view do:@"setAvatar:"]) return NO;
     // remembered until the face has been on screen for a while: if drawing stops the app, the next start does not try again by itself
     NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
-    [kept setBool:YES forKey:@"drawing"]; [kept synchronize];
+    NSString *flag = _guest ? @"drawing.friend" : @"drawing";     // a friend's face can never stop the owner's
+    [kept setBool:YES forKey:flag]; [kept synchronize];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-      if ([kept boolForKey:@"drawing"]) [self note:@"drawn for 6 s"];
-      [kept setBool:NO forKey:@"drawing"];
+      if ([kept boolForKey:flag]) [self note:@"drawn for 6 s"];
+      [kept setBool:NO forKey:flag];
     });
     _avatar = avatar;
     _data = memoji;

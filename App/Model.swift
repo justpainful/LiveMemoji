@@ -189,6 +189,7 @@ struct Friend: Codable, Identifiable {
     var id = UUID()
     var name: String
     var picture: Data
+    var memoji: Data?
     var mood: Mood?
     var day: String
 }
@@ -197,6 +198,8 @@ struct Friend: Codable, Identifiable {
 struct Parcel: Codable {
     var name: String?
     var picture: Data?
+    /// The recipe of the Memoji, so it lives on the other phone too.
+    var memoji: Data?
     var mood: Mood?
     var week: Week?
     var exams: [Exam]?
@@ -260,7 +263,7 @@ final class Store {
             life = next
         } else if let picture = parcel.picture {
             let name = parcel.name ?? "صديق"
-            let friend = Friend(name: name, picture: picture, mood: parcel.mood, day: Day.key(.now))
+            let friend = Friend(name: name, picture: picture, memoji: parcel.memoji.flatMap { Engine.shared.accepts($0) ? $0 : nil }, mood: parcel.mood, day: Day.key(.now))
             if let i = friends.firstIndex(where: { $0.name == name }) { friends[i] = friend } else { friends.append(friend) }
         }
     }
@@ -274,11 +277,11 @@ final class Store {
         return url
     }
 
-    /// The file sent to a friend: a picture of the face, the name and today's mood. Nothing else leaves the phone.
+    /// The file sent to a friend: the Memoji and a picture of it, the name and today's mood. Nothing else leaves the phone.
     func card() -> URL? {
         let mood = life.moods[Day.key(.now)]
         guard let picture = Shared.load((mood?.pose ?? .happy).file) ?? Shared.load(Pose.calm.file) else { return nil }
-        let parcel = Parcel(name: life.name.isEmpty ? nil : life.name, picture: picture, mood: mood)
+        let parcel = Parcel(name: life.name.isEmpty ? nil : life.name, picture: picture, memoji: Engine.shared.recipe, mood: mood)
         let url = URL.temporaryDirectory.appending(path: (life.name.isEmpty ? "وجهي" : life.name.replacingOccurrences(of: "/", with: " ")) + ".alike")
         guard let raw = try? JSONEncoder().encode(parcel), (try? raw.write(to: url, options: .atomic)) != nil else { return nil }
         return url

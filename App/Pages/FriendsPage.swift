@@ -44,9 +44,12 @@ struct FriendsPage: View {
                 Button("إلغاء", role: .cancel) {}
             } message: { Text("يطلع لربعك تحت وجهك") }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.alike, .data]) { if case .success(let url) = $0 { store.open(url) } }
+            .task { if CommandLine.arguments.contains("-friend") { try? await Task.sleep(for: .seconds(3)); shown = store.friends.first } }
             .sheet(item: $shown) { friend in
                 VStack(spacing: 14) {
-                    picture(friend.picture).frame(width: 220, height: 220)
+                    if let memoji = friend.memoji, !LiveFriend.stoppedBefore { LiveFriend(memoji: memoji).frame(width: 240, height: 240) } else {
+                        picture(friend.picture).frame(width: 220, height: 220)
+                    }
                     Text(friend.name).font(.title.bold())
                     if let mood = friend.mood { Text("كان \(mood.name) \(Day.title(Day.date(friend.day), from: .now))").foregroundStyle(.secondary) }
                     Button("شيله من الشلة", systemImage: "person.badge.minus", role: .destructive) { store.friends.removeAll { $0.id == friend.id }; shown = nil }
@@ -95,4 +98,27 @@ struct FriendsPage: View {
         }
         .frame(maxWidth: .infinity)
     }
+}
+
+/// A friend's Memoji, alive. It is made when the page opens and gone when it closes.
+struct LiveFriend: UIViewRepresentable {
+    var memoji: Data
+    /// The app stopped last time while drawing one: pictures only, until the next start.
+    static let stoppedBefore: Bool = {
+        let kept = UserDefaults.standard, was = kept.bool(forKey: "drawing.friend")
+        kept.set(false, forKey: "drawing.friend")
+        return was
+    }()
+    func makeCoordinator() -> Engine { Engine(asGuest: ()) }
+    func makeUIView(context: Context) -> UIView {
+        let box = UIView(), engine = context.coordinator
+        engine.saving = UserDefaults.standard.bool(forKey: "saving")
+        guard engine.load(), engine.show(memoji), let view = engine.view else { return box }
+        view.frame = box.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        box.addSubview(view)
+        return box
+    }
+    func updateUIView(_ box: UIView, context: Context) {}
+    static func dismantleUIView(_ box: UIView, coordinator: Engine) { coordinator.close() }
 }

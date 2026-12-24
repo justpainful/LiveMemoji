@@ -97,6 +97,15 @@ struct Pages: View {
         if let raw = scene.filling(two.size.points, dots: 480_000).jpegData(compressionQuality: 0.8) { Shared.save(raw, as: two.photoFile) }
         store.customs = [one, two]
         store.keepCustoms()
+        // a friend, by way of the real file: made, opened and accepted
+        if CommandLine.arguments.contains("-friend") {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                store.life.name = "صديق تجربة"
+                if let url = store.card() { store.open(url); if let parcel = store.arrived { store.accept(parcel); store.arrived = nil } }
+                print("friend:", store.friends.map { "\($0.name) \($0.memoji?.count ?? 0) bytes" })
+            }
+        }
     }
 }
 
