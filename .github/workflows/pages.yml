@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [macos-15, macos-15-intel]
+        image: [macos-15-intel]
     runs-on: ${{ matrix.image }}
     timeout-minutes: 30
     steps:
@@ -32,18 +32,9 @@ jobs:
           shot() { xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
           run() { xcrun simctl terminate "$UDID" $APP 2>/dev/null || true; xcrun simctl launch "$UDID" $APP "$@" || true; }
           xcrun simctl ui "$UDID" appearance dark
-          run -demo -standin -page 0; sleep 24; shot face
-          run -demo -standin -avatar; sleep 14; shot avatar
-          for n in 3 4; do run -demo -standin -avatar -try-look $n; sleep 12; shot avatar$n; done
-          D=$(xcrun simctl get_app_container "$UDID" $APP data)/Documents
-          for n in plain 1 2 3; do
-            rm -f "$D"/model.glb "$D"/shader-*
-            if [ $n = plain ]; then run -demo -model; else run -demo -model -random; fi
-            for i in $(seq 1 45); do [ -f "$D/model.glb" ] && break; sleep 2; done; sleep 2; shot model-$n
-            mkdir -p out/model-$n; cp "$D"/model.glb "$D"/shader-* "$D"/report.txt out/model-$n/ 2>/dev/null; grep model: "$D/report.txt" | cut -c1-200 | tail -60
-          done
-          run -demo -standin -two -faces; sleep 24; shot faces
-          run -demo -friend -page 3; sleep 20; shot friend
+          run -demo -standin -page 0; sleep 20; shot face
+          for n in 1 2 3 4; do run -demo -standin -page $n; sleep 10; shot tab$n; done
+          run -demo -standin -page 1 -stickers; sleep 30; shot stickers
           D=$(xcrun simctl get_app_container "$UDID" $APP data)/Documents; cp "$D"/report.txt "$D"/*.png out/ 2>/dev/null || true; tail -30 "$D/report.txt" | cut -c1-240
           cp ~/Library/Logs/DiagnosticReports/LiveMemoji* out/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
