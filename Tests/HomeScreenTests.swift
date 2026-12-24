@@ -49,7 +49,6 @@ final class HomeScreenTests: XCTestCase {
             sleep(2)
             picture("home-\(turn)")
         }
-        sleep(4)
-        picture("home-final")
+        for n in 1...4 { sleep(20); picture("home-final-\(n)") }
     }
 }

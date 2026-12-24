@@ -96,6 +96,7 @@ jobs:
           xcodebuild build-for-testing -project LiveMemoji.xcodeproj -scheme HomeScreen -configuration Debug -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES -derivedDataPath build/sim > out/uitest-build.log 2>&1 || grep "error:" out/uitest-build.log | sort -u | head
           xcodebuild test-without-building -project LiveMemoji.xcodeproj -scheme HomeScreen -destination "id=$UDID" -derivedDataPath build/sim -resultBundlePath out/home.xcresult > out/uitest.log 2>&1 || tail -40 out/uitest.log
           (cd out && xcrun xcresulttool export attachments --path home.xcresult --output-path home) || true
+          xcrun simctl spawn "$UDID" log show --last 8m --style compact --predicate 'eventMessage CONTAINS "alike" OR eventMessage CONTAINS "AlikeWidgets" OR process == "AlikeWidgets"' 2>/dev/null | grep -iE "error|fail|timeline|memory|jetsam|reload|exit" | tail -300 > out/widgets.log || true
           rm -rf out/home.xcresult; xcrun simctl io "$UDID" screenshot out/home-end.png || true
           G=$(xcrun simctl get_app_container "$UDID" $APP groups | head -1 | cut -f2); ls -la "$G" || true
           cp ~/Library/Logs/DiagnosticReports/{LiveMemoji,AlikeWidgets}* out/ 2>/dev/null || true

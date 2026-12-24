@@ -18,7 +18,7 @@ struct Turns: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<Snapshot>) -> Void) {
         Shared.save(Data("\(Date.now.timeIntervalSince1970)".utf8), as: "widget-read")          // the app shows that the widgets reach it
         let now = Snapshot.now()
-        completion(Timeline(entries: now.life.turns(after: now.date).prefix(40).map { Snapshot(date: $0, life: now.life, ready: now.ready) },
+        completion(Timeline(entries: now.life.turns(after: now.date).prefix(14).map { Snapshot(date: $0, life: now.life, ready: now.ready) },
                             policy: now.ready ? .atEnd : .after(.now + 900)))
     }
 }

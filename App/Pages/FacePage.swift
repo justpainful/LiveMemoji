@@ -191,12 +191,11 @@ private struct MoveCell: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
+        RoundedRectangle(cornerRadius: 24).fill(Color.sky)
+        .aspectRatio(1, contentMode: .fit)
+        .overlay {
             if let image { Image(uiImage: image).resizable().scaledToFit().padding(10).transition(.opacity) } else { ProgressView() }
         }
-        .frame(maxWidth: .infinity)
-        .aspectRatio(1, contentMode: .fit)
-        .background(Color.sky, in: .rect(cornerRadius: 24))
         .overlay { if picked { RoundedRectangle(cornerRadius: 24).strokeBorder(Color.accentColor, lineWidth: 3) } }
         .animation(.snappy, value: image)
         .task { image = await Faces.shared.move(name) }
