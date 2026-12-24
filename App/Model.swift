@@ -117,7 +117,7 @@ final class Faces {
     /// Draws the plain faces again only when the Memoji changed.
     func refresh(for memoji: Data?) {
         let sum = (memoji ?? Data()).reduce(UInt64(5381)) { ($0 &* 33) &+ UInt64($1) }
-        let new = "1-\(memoji?.count ?? 0)-\(sum)"
+        let new = "2-\(memoji?.count ?? 0)-\(sum)"
         if new != mark { moves = [:] }
         mark = new
         let told = Shared.load("face-mark").map { String(decoding: $0, as: UTF8.self) }
@@ -130,7 +130,9 @@ final class Faces {
             var made = 0
             for pose in Pose.allCases {
                 if Task.isCancelled { return }
-                if let data = await draw(pose.rawValue)?.pngData() { Shared.save(data, as: pose.file); made += 1 }
+                let known = Engine.shared.reactions
+                let name = pose.moves.first(where: known.contains) ?? known.first ?? ""
+                if let data = await draw(name, as: pose)?.pngData() { Shared.save(data, as: pose.file); made += 1 }
                 version += 1
                 try? await Task.sleep(for: .milliseconds(120))
             }
@@ -154,13 +156,13 @@ final class Faces {
     }
 
     /// One at a time: each is a full drawing of the face.
-    private func draw(_ name: String) async -> UIImage? {
+    private func draw(_ name: String, as pose: Pose? = nil) async -> UIImage? {
         let before = tail
         let mine = Task { () -> UIImage? in
             _ = await before?.value
             if Task.isCancelled { return nil }
             #if targetEnvironment(simulator)
-            if let stand = Self.standIn(name) { return stand }
+            if let stand = Self.standIn(pose?.rawValue ?? name) { return stand }
             #endif
             return await withCheckedContinuation { go in Engine.shared.still(name) { go.resume(returning: $0) } }
         }

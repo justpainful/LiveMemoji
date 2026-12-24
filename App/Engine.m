@@ -390,36 +390,6 @@
 
 #pragma mark Stills
 
-/// Plain faces for the widgets: blend shapes, then how the head turns (up and down, side to side, tilt).
-static NSDictionary *poses(void) {
-  return @{
-    @"calm" : @[ @{ @"mouthSmile" : @0.5, @"browInnerUp" : @0.15 }, @0, @0.1, @0 ],
-    @"happy" : @[ @{ @"mouthSmile" : @1, @"jawOpen" : @0.4, @"cheekSquint" : @0.6, @"browInnerUp" : @0.4 }, @-0.05, @0, @-0.08 ],
-    @"tired" : @[ @{ @"eyeBlink" : @0.55, @"mouthFrown" : @0.45, @"browInnerUp" : @0.8 }, @0.12, @0.1, @0.14 ],
-    @"angry" : @[ @{ @"browDown" : @1, @"mouthFrown" : @0.7, @"noseSneer" : @0.7, @"eyeSquint" : @0.5 }, @0.08, @0, @0 ],
-    @"sleepy" : @[ @{ @"eyeBlink" : @1, @"jawOpen" : @0.12, @"mouthSmile" : @0.2 }, @0.12, @0, @0.25 ],
-    @"wink" : @[ @{ @"eyeBlink_L" : @1, @"cheekSquint_L" : @0.8, @"mouthSmile" : @0.9 }, @0, @-0.12, @-0.12 ],
-    @"focus" : @[ @{ @"browDown" : @0.55, @"eyeSquint" : @0.35, @"mouthPress" : @0.4, @"mouthSmile" : @0.25 }, @0.05, @0.18, @0 ],
-    @"wow" : @[ @{ @"eyeWide" : @1, @"browInnerUp" : @1, @"browOuterUp" : @1, @"jawOpen" : @0.55, @"mouthFunnel" : @0.4 }, @-0.06, @0, @0 ],
-  };
-}
-
-- (id)poseNamed:(NSString *)name {
-  NSArray *how = poses()[name];
-  id pose = [SEND(id)((id)NSClassFromString(@"AVTAvatarPose"), NSSelectorFromString(@"neutralPose")) copy];
-  SEL set = NSSelectorFromString(@"setWeight:forBlendShapeNamed:"), turn = NSSelectorFromString(@"setNeckOrientation:");
-  if (!how || ![pose respondsToSelector:set] || ![pose respondsToSelector:turn]) return nil;
-  NSSet *single = [NSSet setWithArray:@[ @"jawOpen", @"mouthFunnel", @"browInnerUp" ]];
-  [how[0] enumerateKeysAndObjectsUsingBlock:^(NSString *k, NSNumber *v, BOOL *stop) {
-    NSArray *both = [single containsObject:k] || [k containsString:@"_"] ? @[ k ] : @[ [k stringByAppendingString:@"_L"], [k stringByAppendingString:@"_R"] ];
-    for (NSString *one in both) SEND(void, double, id)(pose, set, v.doubleValue, one);
-  }];
-  simd_quatf q = simd_mul(simd_quaternion([how[2] floatValue], simd_make_float3(0, 1, 0)),
-                          simd_mul(simd_quaternion([how[1] floatValue], simd_make_float3(1, 0, 0)), simd_quaternion([how[3] floatValue], simd_make_float3(0, 0, 1))));
-  SEND(void, simd_quatf)(pose, turn, q);
-  return pose;
-}
-
 /// A second copy of the Memoji, so the one on screen is left alone.
 - (id)spare {
   if (_data) return SEND(id, id, NSError **)((id)NSClassFromString(@"AVTAvatar"), NSSelectorFromString(@"avatarWithDataRepresentation:error:"), _data, NULL);
@@ -445,23 +415,10 @@ static NSDictionary *poses(void) {
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ answer(nil); });
   [kept setBool:YES forKey:@"still.busy"]; [kept synchronize];
   @try {
-    id config = _configs[name], pose = config ? nil : [self poseNamed:name];
+    id config = _configs[name];
     Class generator = NSClassFromString(@"AVTStickerGenerator");
     SEL make = NSSelectorFromString(@"stickerImageWithConfiguration:completionHandler:");
-    if (!config && !pose) { answer(nil); return; }
-    if (!config && _route == 0) {
-      id builder = [NSClassFromString(@"AVTSnapshotBuilder") new], avatar = [self spare];
-      SEND(void, id)(avatar, NSSelectorFromString(@"setPose:"), pose);
-      SEND(void, id)(builder, NSSelectorFromString(@"setAvatar:"), avatar);
-      answer(SEND(id, CGSize, double, id)(builder, NSSelectorFromString(@"imageWithSize:scale:options:"), CGSizeMake(400, 400), 2, nil));
-      return;
-    }
-    if (!config && _route == 1) {
-      SEL own = NSSelectorFromString(@"initWithName:pose:props:shaders:camera:options:");
-      Class c = NSClassFromString(@"AVTStickerConfiguration");
-      if ([c instancesRespondToSelector:own]) config = SEND(id, id, id, id, id, id, id)([c alloc], own, name, pose, nil, nil, nil, nil);
-    }
-    if (config && _route < 2 && [generator instancesRespondToSelector:make]) {
+    if (config && _route == 0 && [generator instancesRespondToSelector:make]) {
       id g = SEND(id, id)([generator alloc], NSSelectorFromString(@"initWithAvatar:"), [self spare]);
       [_keep addObject:g];
       if (_keep.count > 3) [_keep removeObjectAtIndex:0];

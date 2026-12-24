@@ -18,10 +18,8 @@ final class HomeScreenTests: XCTestCase {
         sleep(12)
         XCUIDevice.shared.press(.home)
         sleep(2)
-        home.swipeLeft()
-        sleep(1)
-        for (turn, page) in [0, 1, 4, 7].enumerated() {                              // face small, face medium, next medium, mood: places in the gallery
-            home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2)
+        for (turn, page) in [4, 0, 7, 6].enumerated() {                              // places in the gallery: next medium, face small, sleep, mood
+            home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 2)
             sleep(1)
             let edit = home.buttons["Edit"].firstMatch
             guard edit.waitForExistence(timeout: 6) else { picture("no-edit-\(turn)"); print(home.debugDescription); return XCTFail("no Edit") }

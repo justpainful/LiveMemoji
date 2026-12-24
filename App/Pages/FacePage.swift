@@ -118,7 +118,7 @@ struct FacePage: View {
     }
 
     private var backdrop: some View {
-        LinearGradient(colors: [Color(light: 0x9FD2FF, dark: 0x0D2B52), Color(light: 0xE3F3FF, dark: 0x050D1A), Color(light: 0xF4FAFF, dark: 0x000000)], startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [Color(light: 0x9FD2FF, dark: 0x0D2B52), Color(light: 0xF4FAFF, dark: 0x01040A)], startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
     }
 }

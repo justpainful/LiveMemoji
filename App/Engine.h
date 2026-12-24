@@ -28,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL saving;
 /// Lively again for a while, after a touch.
 - (void)stir;
-/// One picture of the Memoji on screen, cut to its edges: a reaction's name, or one of the plain poses.
+/// One picture of the Memoji on screen, cut to its edges, making the reaction with this name.
 /// Nil when the engine cannot make it. Answers on the main queue.
 - (void)still:(NSString *)name done:(void (^)(UIImage *_Nullable picture))done NS_SWIFT_NAME(still(_:done:));
 /// Apple's own Memoji editor, saving into this app only.

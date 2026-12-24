@@ -50,7 +50,8 @@ struct DayPage: View {
         return List {
             Section {
                 NextCard(entry: Snapshot(date: now, life: store.life))
-                    .frame(height: 118)
+                    .padding(.top, 8)
+                    .frame(height: 124)
                     .listRowBackground(Color.hero)
             } header: {
                 Text("\(all.count) حصص، وتطلع \(Day.clock(all.last!.end))").font(.body).textCase(nil)

@@ -7,7 +7,6 @@ struct MoodPage: View {
     @State private var refused = false
 
     var body: some View {
-        @Bindable var store = store
         let parts = Day.calendar.dateComponents([.year, .month], from: month)
         let first = Day.calendar.date(from: parts)!
         let days = Day.calendar.range(of: .day, in: .month, for: first)!.count
@@ -15,69 +14,79 @@ struct MoodPage: View {
         let prefix = String(Day.key(first).prefix(8)), count = store.life.moods.keys.filter { $0.hasPrefix(prefix) }.count
         let today = Day.key(.now)
         NavigationStack {
-            List {
-                Section {
+            ScrollView {
+                VStack(spacing: 18) {
+                    Text("\(count) يوم مسجل").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+                    calendar(lead: lead, days: days, prefix: prefix, today: today, title: "\(Day.months[parts.month! - 1]) \(String(parts.year!))").card()
+                    question(today).card()
                     VStack(spacing: 12) {
-                        HStack {
-                            Button("الشهر السابق", systemImage: "chevron.backward") { move(-1) }
-                            Spacer()
-                            Text("\(Day.months[parts.month! - 1]) \(String(parts.year!))").font(.headline)
-                            Spacer()
-                            Button("الشهر الجاي", systemImage: "chevron.forward") { move(1) }.disabled(prefix >= String(today.prefix(8)))
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 9) {
-                            ForEach(["ح", "ن", "ث", "ر", "خ", "ج", "س"], id: \.self) { Text($0).font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
-                            ForEach(0..<lead, id: \.self) { _ in Color.clear.frame(height: 1) }
-                            ForEach(1...days, id: \.self) { n in cell(n, key: prefix + (n < 10 ? "0\(n)" : "\(n)"), today: today) }
-                        }
-                        HStack(spacing: 18) {
-                            ForEach(Mood.allCases) { mood in
-                                HStack(spacing: 6) { Circle().fill(mood.colour).frame(width: 11); Text(mood.name) }
-                            }
-                        }
-                        .font(.subheadline)
-                        .padding(.top, 4)
-                    }
-                    .padding(.vertical, 6)
-                } header: { Text("\(count) يوم مسجل").font(.body).textCase(nil) }
-
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(picked == today ? "كيف مزاجك اليوم؟" : "كيف كان مزاجك يوم \(Day.name(Day.date(picked)))؟").font(.headline)
-                        HStack(spacing: 8) {
-                            ForEach(Mood.allCases) { mood in
-                                let on = store.life.moods[picked] == mood
-                                Button { withAnimation(.snappy) { store.life.moods[picked] = on ? nil : mood } } label: {
-                                    VStack(spacing: 6) {
-                                        Face(pose: mood.pose).padding(8).background(mood.colour.opacity(on ? 0.9 : 0.25), in: .circle)
-                                        Text(mood.name).font(.subheadline.weight(on ? .bold : .medium))
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                            }
+                        Toggle(isOn: nightly) { Label("ذكرني", systemImage: "bell.fill").fontWeight(.semibold) }
+                        if store.life.nightly {
+                            Divider()
+                            DatePicker("كل ليلة الساعة", selection: Binding { Day.at(store.life.nightlyAt, on: .now) } set: { store.life.nightlyAt = Day.minutes($0) }, displayedComponents: .hourAndMinute)
                         }
                     }
-                    .padding(.vertical, 6)
-                    .sensoryFeedback(.selection, trigger: store.life.moods)
+                    .card()
+                    Text("سؤال المزاج كل ليلة، وتنبيه قبل كل اختبار بيوم.").font(.footnote).foregroundStyle(.secondary)
                 }
-
-                Section {
-                    Toggle(isOn: nightly) { Label("ذكرني", systemImage: "bell.fill").fontWeight(.semibold) }
-                    if store.life.nightly {
-                        DatePicker("كل ليلة الساعة", selection: Binding { Day.at(store.life.nightlyAt, on: .now) } set: { store.life.nightlyAt = Day.minutes($0) }, displayedComponents: .hourAndMinute)
-                    }
-                } footer: { Text("سؤال المزاج كل ليلة، وتنبيه قبل كل اختبار بيوم.") }
+                .padding(.horizontal, 20).padding(.bottom, 20)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("مزاجي")
             .alert("التنبيهات مقفلة", isPresented: $refused) {
                 Button("افتح الإعدادات") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
                 Button("إلغاء", role: .cancel) {}
             } message: { Text("اسمح لتطبيق Alike بالتنبيهات من الإعدادات") }
         }
+    }
+
+    private func calendar(lead: Int, days: Int, prefix: String, today: String, title: String) -> some View {
+        VStack(spacing: 14) {
+            HStack {
+                Button("الشهر السابق", systemImage: "chevron.backward") { move(-1) }
+                Spacer()
+                Text(title).font(.headline)
+                Spacer()
+                Button("الشهر الجاي", systemImage: "chevron.forward") { move(1) }.disabled(prefix >= String(today.prefix(8)))
+            }
+            .labelStyle(.iconOnly)
+            Grid(horizontalSpacing: 0, verticalSpacing: 9) {
+                GridRow { ForEach(["ح", "ن", "ث", "ر", "خ", "ج", "س"], id: \.self) { Text($0).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity) } }
+                ForEach(0..<((lead + days + 6) / 7), id: \.self) { week in
+                    GridRow {
+                        ForEach(0..<7, id: \.self) { i in
+                            let n = week * 7 + i - lead + 1
+                            if n >= 1 && n <= days { cell(n, key: prefix + (n < 10 ? "0\(n)" : "\(n)"), today: today) } else { Color.clear.frame(width: 40, height: 40) }
+                        }
+                    }
+                }
+            }
+            HStack(spacing: 18) {
+                ForEach(Mood.allCases) { mood in HStack(spacing: 6) { Circle().fill(mood.colour).frame(width: 11, height: 11); Text(mood.name) } }
+            }
+            .font(.subheadline)
+        }
+    }
+
+    private func question(_ today: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(picked == today ? "كيف مزاجك اليوم؟" : "كيف كان مزاجك \(Day.name(Day.date(picked)))؟").font(.headline)
+            HStack(spacing: 8) {
+                ForEach(Mood.allCases) { mood in
+                    let on = store.life.moods[picked] == mood
+                    Button { withAnimation(.snappy) { store.life.moods[picked] = on ? nil : mood } } label: {
+                        VStack(spacing: 6) {
+                            Face(pose: mood.pose).frame(width: 52, height: 52).padding(8).background(mood.colour.opacity(on ? 0.9 : 0.25), in: .circle)
+                            Text(mood.name).font(.subheadline.weight(on ? .bold : .medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: store.life.moods)
     }
 
     private var nightly: Binding<Bool> {
@@ -110,4 +119,8 @@ struct MoodPage: View {
         .disabled(key > today)
         .accessibilityLabel("\(n)، \(mood?.name ?? "ما سجلت")")
     }
+}
+
+private extension View {
+    func card() -> some View { padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26)) }
 }

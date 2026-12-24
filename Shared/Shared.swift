@@ -70,6 +70,19 @@ enum Mood: Int, Codable, CaseIterable, Identifiable {
 enum Pose: String, Codable, CaseIterable {
     case calm, happy, tired, angry, sleepy, wink, focus, wow
     var file: String { "face-\(rawValue)" }
+    /// Apple's own reactions that say this, best first.
+    var moves: [String] {
+        switch self {
+        case .calm: ["happy", "pleasant_neutral", "yearbook"]
+        case .happy: ["big_happy", "smiling_face_with_open_mouth_and_smiling_eyes", "happy"]
+        case .tired: ["yawn", "slightly_frowning_face"]
+        case .angry: ["face_with_steam_from_nose", "pouting_face", "annoyed"]
+        case .sleepy: ["sleeping_face", "yawn"]
+        case .wink: ["wink", "winking_face"]
+        case .focus: ["thinking_face", "one_raised_eyebrow"]
+        case .wow: ["surprise", "hushed_face"]
+        }
+    }
 }
 
 struct Exam: Codable, Identifiable, Hashable {
@@ -239,7 +252,7 @@ extension Life {
 
 /// A symbol for a school subject, found by a word in its name.
 func symbol(for subject: String) -> String {
-    let known = [("رياض", "function"), ("جليز", "character.book.closed.fill"), ("كيم", "flask.fill"), ("فيز", "atom"), ("أحياء", "leaf.fill"), ("احياء", "leaf.fill"),
+    let known = [("رياضي", "plus.forwardslash.minus"), ("رياضة", "figure.run"), ("جليز", "character.book.closed.fill"), ("كيم", "flask.fill"), ("فيز", "atom"), ("أحياء", "leaf.fill"), ("احياء", "leaf.fill"),
                  ("قرآن", "book.fill"), ("قران", "book.fill"), ("إسلام", "book.fill"), ("بدني", "figure.run"), ("تقني", "desktopcomputer"), ("رقمي", "desktopcomputer"),
                  ("ناقد", "brain"), ("لغوي", "text.book.closed.fill"), ("عرب", "text.book.closed.fill"), ("تاريخ", "clock.fill"), ("جغراف", "globe"), ("فن", "paintbrush.fill")]
     return known.first { subject.contains($0.0) }?.1 ?? "studentdesk"
