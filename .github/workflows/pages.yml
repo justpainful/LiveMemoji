@@ -33,10 +33,10 @@ jobs:
           run() { xcrun simctl terminate "$UDID" $APP 2>/dev/null || true; xcrun simctl launch "$UDID" $APP "$@" || true; }
           xcrun simctl ui "$UDID" appearance dark
           run -demo -standin -page 0; sleep 20; shot face
-          for n in 1 2 3 4; do run -demo -standin -page $n; sleep 10; shot tab$n; done
-          run -demo -standin -page 1 -stickers; sleep 30; shot stickers
+          for n in 1 2 3 4; do run -demo -standin -page $n; sleep 6; shot tab$n; done
+          run -demo -standin -page 1 -stickers; sleep 18; shot stickers
           run -demo -standin -page 0 -panel; sleep 14; shot panel
-          for m in booth comic occasion player wallpaper month group inPhoto gif; do run -demo -standin -page 1 -make $m; sleep 16; shot make-$m; done
+          for m in booth comic occasion player wallpaper month group inPhoto gif; do run -demo -standin -page 1 -make $m; sleep 9; shot make-$m; done
           run -demo -standin -page 3 -study; sleep 12; shot study
           run -demo -standin -page 2 -outfits; sleep 20; shot outfits
           run -demo -standin -page 0 -watch; sleep 16; shot watch
