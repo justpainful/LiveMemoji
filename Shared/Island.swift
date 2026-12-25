@@ -1,5 +1,6 @@
 import ActivityKit
 import AppIntents
+import ImageIO
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -28,7 +29,11 @@ struct IslandAttributes: ActivityAttributes {
         /// The same, with the face picture put in. ActivityKit allows 4 KB in all, so it is small and a JPEG on a dark round.
         @MainActor func withPicture() -> Self {
             var one = self
-            one.picture = IslandPicture.make(face)
+            for side in [104.0, 72, 52] {                                    // the largest that keeps the whole activity under 4 KB
+                one.picture = IslandPicture.make(face, side: side)
+                if let all = try? JSONEncoder().encode(one), all.count < 3800 { return one }
+            }
+            one.picture = nil
             return one
         }
     }
@@ -131,19 +136,29 @@ struct NextMoodIntent: LiveActivityIntent {
 @MainActor enum IslandPicture {
     private static var made: [String: (source: Int, data: Data)] = [:]
 
-    static func make(_ name: String) -> Data? {
+    static func make(_ name: String, side: CGFloat = 104) -> Data? {
         guard let raw = Shared.load(name) ?? Shared.load(Pose.calm.file) else { return nil }
-        if let old = made[name], old.source == raw.hashValue { return old.data }
+        let key = "\(name)@\(Int(side))"
+        if let old = made[key], old.source == raw.hashValue { return old.data }
         guard let full = UIImage(data: raw) else { return nil }
-        let side: CGFloat = 52, format = UIGraphicsImageRendererFormat()
+        let format = UIGraphicsImageRendererFormat()
         format.scale = 1; format.opaque = true
         let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { c in
             UIColor(red: 0.12, green: 0.15, blue: 0.24, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: side, height: side))
-            full.draw(in: CGRect(x: 0, y: 2, width: side, height: side))
+            full.draw(in: CGRect(x: 0, y: side * 0.04, width: side, height: side))
         }
-        var quality: CGFloat = 0.7, data = small.jpegData(compressionQuality: quality)
-        while let d = data, d.count > 2200, quality > 0.25 { quality -= 0.1; data = small.jpegData(compressionQuality: quality) }
-        if let data { made[name] = (raw.hashValue, data) }
+        // HEIC keeps about twice the detail of a JPEG in the same few bytes
+        var quality = 0.8, data = heic(small, quality) ?? small.jpegData(compressionQuality: quality)
+        while let d = data, d.count > 2300, quality > 0.2 { quality -= 0.1; data = heic(small, quality) ?? small.jpegData(compressionQuality: quality) }
+        if let data { made[key] = (raw.hashValue, data) }
         return data
+    }
+
+    private static func heic(_ image: UIImage, _ quality: Double) -> Data? {
+        guard let cg = image.cgImage else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, "public.heic" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 }
