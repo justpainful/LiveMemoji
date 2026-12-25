@@ -40,23 +40,26 @@ struct IslandWidget: Widget {
                     }
                 }
             } compactLeading: {
-                IslandFace(name: state.face, picture: state.picture).frame(width: 26, height: 26)
+                IslandFace(name: state.face, picture: state.picture).frame(width: 22, height: 22)
+                    .padding(.leading, 5)                                       // clear of the island's round end
             } compactTrailing: {
                 if context.attributes.kind == .study && context.isStale {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(colour)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(colour).padding(.trailing, 5)
                 } else if let until = state.until, until > .now {
-                    Text(timerInterval: Date.now...until, countsDown: true).monospacedDigit().foregroundStyle(colour).frame(width: 44)
+                    Text(timerInterval: Date.now...until, countsDown: true).font(.subheadline.monospacedDigit().weight(.semibold)).foregroundStyle(colour)
+                        .frame(width: 42, alignment: .trailing).padding(.trailing, 5)
                 } else if day {
                     HStack(spacing: 4) {                                          // the middle is the camera, so the time sits beside the symbol
                         Image(systemName: state.exam ? "exclamationmark.circle.fill" : symbol(for: state.title))
                         Text(state.short).font(.subheadline.monospacedDigit().weight(.semibold))
                     }
                     .foregroundStyle(colour)
+                    .padding(.trailing, 5)
                 } else {
-                    Image(systemName: "sparkles").foregroundStyle(colour)
+                    Image(systemName: "sparkles").foregroundStyle(colour).padding(.trailing, 5)
                 }
             } minimal: {
-                IslandFace(name: state.face, picture: state.picture).frame(width: 22, height: 22)
+                IslandFace(name: state.face, picture: state.picture).frame(width: 20, height: 20)
             }
             .keylineTint(colour)
         }
